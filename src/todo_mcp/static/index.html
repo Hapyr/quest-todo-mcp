@@ -2839,14 +2839,16 @@ function renderImportPreview(res) {
   importParts = res.drops;
   const attachments = res.drops.flatMap((d) => d.attachments || []);
   const missing = attachments.filter((a) => !importFiles.has(a.path)).length;
-  const rows = res.drops.map((d, i) => `<label class="imp-row"><input type="checkbox" data-import-idx="${i}" checked>
-    <span class="imp-main">${d.text ? `<span class="imp-text">${linkify(d.text)}</span>` : ""}
+  const present = res.drops.filter((d) => d.existing?.complete).length, partial = res.drops.filter((d) => d.existing && !d.existing.complete).length;
+  const rows = res.drops.map((d, i) => `<label class="imp-row"><input type="checkbox" data-import-idx="${i}" ${d.existing?.complete ? "" : "checked"}>
+    <span class="imp-main">${d.existing ? `<span class="tag ${d.existing.complete ? "" : "suggest"}">${d.existing.complete ? "schon da" : "unvollständig – wird ersetzt"}</span>` : ""}
+      ${d.text ? `<span class="imp-text">${linkify(d.text)}</span>` : ""}
       ${d.attachments ? `<span class="imp-att">${d.attachments.map((a) => `<span class="tag ${importFiles.has(a.path) ? "" : "missing"}"
         title="${importFiles.has(a.path) ? "" : "Nicht im gewählten Ordner"}"><span class="icon">${attIcon(a.name)}</span>${esc(a.name)}</span>`).join("")}</span>` : ""}
       ${d.created_at ? `<span class="when">${esc(stamp(d.created_at))}</span>` : ""}</span></label>`).join("");
   document.getElementById("import-preview").innerHTML = `<div class="import-preview">
     <div class="set-row"><p><b>${plural(res.count, "Drop", "Drops")}</b> erkannt${res.dated ? `, ${res.dated} mit Datum` : ""}${attachments.length ? `, ${plural(attachments.length, "Anhang", "Anhänge")}` : ""}${missing
-      ? ` – ${missing} nicht im Ordner, die kommen nur als Hinweis mit` : ""}.</p>
+      ? ` – ${missing} nicht im Ordner, die kommen nur als Hinweis mit` : ""}.${present ? ` ${present} schon da und abgewählt.` : ""}${partial ? ` ${partial} unvollständig, die werden ersetzt.` : ""}</p>
       <button type="button" class="link-btn" data-import-all>Alle an/aus</button></div>
     <div class="panel imp-list">${rows}</div></div>`;
   updateImportButton();
@@ -2900,6 +2902,7 @@ async function runImport(form) {
     const missing = d.attachments.filter((a) => !importFiles.has(a.path)).map((a) => a.name);
     const text = [d.text, missing.length ? `(Anhang fehlt: ${missing.join(", ")})` : ""].filter(Boolean).join("\n");
     try {
+      if (d.existing && !d.existing.complete) await call("DELETE", `/api/drops/${d.existing.id}`);
       await uploadDrop(text, files, "import", d.created_at);
       done++;
     } catch (e) {

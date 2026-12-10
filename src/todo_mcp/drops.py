@@ -15,22 +15,24 @@ hilft beim Einsortieren. Für Links holt der Hintergrund-Durchlauf vor dem Einso
 
 import asyncio
 import base64
+import contextlib
+import ctypes
 import io
 import json
 import logging
 import re
 import secrets
+import shutil
 import threading
 import warnings
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from typing import BinaryIO
 from zoneinfo import ZoneInfo
 
 import httpx
-import pypdfium2 as pdfium
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pypdf import PdfReader
 
 from . import links
 from .agent import Agent, AgentError
@@ -44,13 +46,14 @@ MAX_CATEGORIES = 30
 MAX_TEXT = 20_000
 MAX_IMPORT = 2000
 BATCH = 20  # Notizen je KI-Aufruf
-PREVIEWS = 6  # Links gleichzeitig
+PREVIEWS = 2  # Links gleichzeitig
 MAX_FILE = 25 * 1024 * 1024
 MAX_FILES = 10  # je Anfrage; mehr lädt die Oberfläche in Portionen nach
 MAX_FILES_PER_DROP = 32  # so viele erlaubt Signal je Nachricht
-IMAGE_SIDE = 2560
+PHOTO_SIDE = 1920  # Fotos: Full HD reicht, und so kann Pillow 12-MP-JPEGs gleich halb so groß entpacken
+IMAGE_SIDE = 2560  # Screenshots und andere Bilder: Text soll scharf bleiben
 THUMB_SIDE = 640
-Image.MAX_IMAGE_PIXELS = 60_000_000
+Image.MAX_IMAGE_PIXELS = 40_000_000
 
 
 # --- Kategorien ---------------------------------------------------------------
@@ -178,11 +181,17 @@ class FileError(ValueError):
     """Meldung, die so in der Oberfläche erscheinen kann."""
 
 
-def _open_image(data: bytes) -> Image.Image | None:
+def _open_image(src: bytes | BinaryIO, side: int) -> Image.Image | None:
+    """JPEGs gleich verkleinert dekodieren (mindestens side Pixel): Ein 12-MP-Handyfoto bräuchte
+    entpackt sonst rund 36 MB Speicher, und die Maschine hat nicht viel davon."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            img = Image.open(io.BytesIO(data))
+            img = Image.open(io.BytesIO(src) if isinstance(src, bytes) else src)
+            if img.format == "JPEG":
+                # draft verkleinert in Zweierschritten schon beim Entpacken, solange das Ziel noch hineinpasst
+                ratio = side / max(img.size)
+                img.draft("RGB", (round(img.width * ratio), round(img.height * ratio)))
             img.load()
         return img
     except (UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning, OSError):
@@ -196,32 +205,54 @@ def _flatten(img: Image.Image) -> Image.Image:
         background = Image.new("RGB", img.size, (255, 255, 255))
         background.paste(img, mask=img.getchannel("A"))
         return background
-    return img.convert("RGB")
+    return img if img.mode == "RGB" else img.convert("RGB")
 
 
-def _pdf_excerpt(data: bytes) -> str | None:
+def _pdf_excerpt(path: Path) -> str | None:
+    # erst beim ersten PDF laden (spart Speicher im Leerlauf)
+    from pypdf import PdfReader
+
     try:
-        reader = PdfReader(io.BytesIO(data))
+        reader = PdfReader(path)
         text = "\n".join((page.extract_text() or "") for page in reader.pages[:2])
     except Exception:  # noqa: BLE001 – fremde PDFs: kaputte oder verschlüsselte sind trotzdem willkommen, nur ohne Text
         return None
     return re.sub(r"\s+", " ", text).strip()[:4000] or None
 
 
-_pdfium = threading.Lock()  # pdfium verträgt keine parallelen Aufrufe aus mehreren Threads
+# Bilder dekodieren und PDFs rendern braucht viel Speicher – immer nur eins zur Zeit. Das schützt auch
+# pdfium, das keine parallelen Aufrufe aus mehreren Threads verträgt.
+_heavy = threading.Lock()
+
+try:  # Linux/glibc: freien Speicher nach dem Bildverarbeiten wirklich ans System zurückgeben
+    _malloc_trim = ctypes.CDLL("libc.so.6").malloc_trim
+except (OSError, AttributeError):  # macOS & Co. beim lokalen Entwickeln
+    _malloc_trim = None
 
 
-def _pdf_thumb(data: bytes) -> Image.Image | None:
-    """Erste Seite als Bild, lange Seite THUMB_SIDE Pixel."""
+@contextlib.contextmanager
+def _heavy_work():
+    """Immer nur eine schwere Verarbeitung; danach den Speicher zurückgeben."""
+    with _heavy:
+        try:
+            yield
+        finally:
+            if _malloc_trim:
+                _malloc_trim(0)
+
+
+def _pdf_thumb(path: Path) -> Image.Image | None:
+    """Erste Seite als Bild, lange Seite THUMB_SIDE Pixel. Nur unter _heavy aufrufen."""
+    import pypdfium2 as pdfium  # erst beim ersten PDF laden
+
     try:
-        with _pdfium:
-            pdf = pdfium.PdfDocument(data)
-            try:
-                page = pdf[0]
-                scale = min(3.0, THUMB_SIDE / max(*page.get_size(), 1))  # Maßstab 1 = 72 dpi
-                return _flatten(page.render(scale=scale).to_pil())
-            finally:
-                pdf.close()
+        pdf = pdfium.PdfDocument(path)
+        try:
+            page = pdf[0]
+            scale = min(3.0, THUMB_SIDE / max(*page.get_size(), 1))  # Maßstab 1 = 72 dpi
+            return _flatten(page.render(scale=scale).to_pil())
+        finally:
+            pdf.close()
     except Exception:  # noqa: BLE001 – fremde PDFs: verschlüsselt oder kaputt, dann eben ohne Vorschau
         return None
 
@@ -234,55 +265,70 @@ class FileStore:
     def path(self, stored: str, thumb: bool = False) -> Path:
         return self.dir / (f"{stored}.thumb.jpg" if thumb else stored)
 
-    def save(self, name: str, data: bytes) -> dict:
-        """Prüft und speichert eine hochgeladene Datei; liefert die Felder für drop_files.
-        Läuft im Worker-Thread (Bildverarbeitung blockiert sonst den Server)."""
+    def save(self, name: str, src: BinaryIO) -> dict:
+        """Prüft und speichert eine hochgeladene Datei; liefert die Felder für drop_files. src ist die
+        Datei des Uploads (Starlette legt größere auf die Platte) – sie wird nie ganz in den Speicher
+        gelesen, außer als Bild zum Verkleinern. Läuft im Worker-Thread."""
+        with _heavy_work():
+            return self._save(name, src)
+
+    def _save(self, name: str, src: BinaryIO) -> dict:
         name = re.sub(r"[\x00-\x1f/\\]", "_", name or "").strip()[:120] or "Datei"
-        if len(data) > MAX_FILE:
+        size = src.seek(0, io.SEEK_END)
+        if size > MAX_FILE:
             raise FileError(f"„{name}“ ist größer als {MAX_FILE // 1024 // 1024} MB")
-        if not data:
+        if not size:
             raise FileError(f"„{name}“ ist leer")
+        src.seek(0)
+        head = src.read(5)
+        src.seek(0)
         stem = secrets.token_hex(12)
-        if img := _open_image(data):
+        if head != b"%PDF-" and (img := _open_image(src, PHOTO_SIDE)):
             png = img.format == "PNG"  # Screenshots bleiben verlustfrei und scharf
+            side = IMAGE_SIDE if png else PHOTO_SIDE
+            img.thumbnail((side, side), Image.Resampling.LANCZOS)  # erst verkleinern: Drehen kopiert
             img = ImageOps.exif_transpose(img)
-            img.thumbnail((IMAGE_SIDE, IMAGE_SIDE), Image.Resampling.LANCZOS)
             stored = f"{stem}.png" if png else f"{stem}.jpg"
             if png:
                 img.save(self.path(stored), "PNG", optimize=True)  # ohne exif= → Metadaten entfernt
             else:
                 img = _flatten(img)
                 img.save(self.path(stored), "JPEG", quality=85, optimize=True)
-            thumb = _flatten(img.copy())
-            thumb.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.Resampling.LANCZOS)
+            # Vorschau direkt in klein rechnen statt erst das ganze Bild zu kopieren
+            small = max(img.size) <= THUMB_SIDE
+            thumb = _flatten(img if small else ImageOps.contain(img, (THUMB_SIDE, THUMB_SIDE), Image.Resampling.LANCZOS))
             thumb.save(self.path(stored, thumb=True), "JPEG", quality=80, optimize=True)
             base = name.rsplit(".", 1)[0] if "." in name else name
             return {"name": f"{base}.{'png' if png else 'jpg'}", "kind": "image", "mime": "image/png" if png else "image/jpeg",
                     "size": self.path(stored).stat().st_size, "width": img.width, "height": img.height, "stored": stored}
-        if data.startswith(b"%PDF-"):
+        src.seek(0)
+        if head == b"%PDF-":
             stored = f"{stem}.pdf"
-            self.path(stored).write_bytes(data)
-            fields = {"name": name, "kind": "pdf", "mime": "application/pdf", "size": len(data),
-                      "excerpt": _pdf_excerpt(data), "stored": stored}
-            if thumb := _pdf_thumb(data):  # width/height nur, wenn es ein Vorschaubild gibt
+            with self.path(stored).open("wb") as out:
+                shutil.copyfileobj(src, out)
+            fields = {"name": name, "kind": "pdf", "mime": "application/pdf", "size": size,
+                      "excerpt": _pdf_excerpt(self.path(stored)), "stored": stored}
+            if thumb := _pdf_thumb(self.path(stored)):  # width/height nur, wenn es ein Vorschaubild gibt
                 thumb.save(self.path(stored, thumb=True), "JPEG", quality=80, optimize=True)
                 fields.update(width=thumb.width, height=thumb.height)
             return fields
         # Alles andere wird nur zum Herunterladen ausgeliefert, nie im Browser angezeigt
         stored = f"{stem}.bin"
-        self.path(stored).write_bytes(data)
-        return {"name": name, "kind": "file", "mime": "application/octet-stream", "size": len(data), "stored": stored}
+        with self.path(stored).open("wb") as out:
+            shutil.copyfileobj(src, out)
+        return {"name": name, "kind": "file", "mime": "application/octet-stream", "size": size, "stored": stored}
 
     def save_preview(self, data: bytes) -> str | None:
         """Bild einer Linkvorschau, nur als kleines JPEG."""
-        img = _open_image(data)
-        if img is None:
-            return None
-        img = _flatten(ImageOps.exif_transpose(img))
-        img.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.Resampling.LANCZOS)
-        stored = f"{secrets.token_hex(12)}.link.jpg"
-        img.save(self.path(stored), "JPEG", quality=80, optimize=True)
-        return stored
+        with _heavy_work():
+            img = _open_image(data, THUMB_SIDE)
+            if img is None:
+                return None
+            img = _flatten(ImageOps.exif_transpose(img))
+            img.thumbnail((THUMB_SIDE, THUMB_SIDE), Image.Resampling.LANCZOS)
+            stored = f"{secrets.token_hex(12)}.link.jpg"
+            img.save(self.path(stored), "JPEG", quality=80, optimize=True)
+            return stored
 
     def remove(self, stored: str) -> None:
         for p in (self.path(stored), self.path(stored, thumb=True)):

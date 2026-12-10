@@ -346,6 +346,10 @@ class Store:
     def unsorted_drops(self, limit: int) -> list[dict]:
         return self._drops(self._q("SELECT * FROM drops WHERE sorted_at IS NULL ORDER BY id LIMIT ?", (limit,)), internal=True)
 
+    def imported_at(self, created_at: str) -> list[dict]:
+        """Schon importierte Drops mit diesem Zeitpunkt – damit ein zweiter Import nichts doppelt anlegt."""
+        return self._drops(self._q("SELECT * FROM drops WHERE created_at = ? AND source = 'import'", (created_at,)))
+
     def drops_without_preview(self, limit: int) -> list[dict]:
         return self._drops(self._q("SELECT * FROM drops WHERE link_at IS NULL ORDER BY id LIMIT ?", (limit,)), internal=True)
 

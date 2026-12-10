@@ -9,5 +9,8 @@ COPY src ./src
 RUN uv sync --locked
 
 ENV PATH="/app/.venv/bin:$PATH" TODO_DB_PATH=/data/todo.db PORT=8080
+# glibc legt sonst je Thread eigene Speicherbereiche an; mit Bildverarbeitung in Worker-Threads wächst der
+# Prozess dadurch weit über das hinaus, was er braucht (die Maschine hat 256 MB)
+ENV MALLOC_ARENA_MAX=2
 EXPOSE 8080
 CMD ["todo-mcp"]

@@ -19,14 +19,24 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-import anthropic
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
 from .db import PRIORITIES, Store
+
+if TYPE_CHECKING:
+    import anthropic
+
+
+def _sdk():
+    """Das Anthropic-SDK belegt geladen gut 50 MB – das ist ein Fünftel der Fly-Maschine. Deshalb erst
+    laden, wenn Claude wirklich gefragt ist; mit anderen Anbietern bleibt es ganz draußen."""
+    import anthropic
+    return anthropic
 
 PROVIDERS = {
     "anthropic": {"label": "Anthropic (Claude)", "base_url": "https://api.anthropic.com", "model": "claude-opus-5-5"},
@@ -353,7 +363,7 @@ class Agent:
             client = self._anthropic(cfg)
             try:
                 return [m.id async for m in client.models.list()]
-            except anthropic.APIError as e:
+            except _sdk().APIError as e:
                 raise AgentError(_anthropic_message(e, cfg.model)) from e
         async with httpx.AsyncClient(timeout=20) as http:
             res = await _send(http.get(f"{cfg.base_url}/models", headers=_openai_headers(cfg)))
@@ -407,8 +417,8 @@ class Agent:
         ids = {d["id"] for d in drops}
         return [c for c in (clean_classification(raw, categories, ids) for raw in result.get("drops") or []) if c]
 
-    def _anthropic(self, cfg: Config) -> anthropic.AsyncAnthropic:
-        return anthropic.AsyncAnthropic(api_key=cfg.api_key, base_url=cfg.base_url, timeout=TIMEOUT, max_retries=1)
+    def _anthropic(self, cfg: Config) -> "anthropic.AsyncAnthropic":
+        return _sdk().AsyncAnthropic(api_key=cfg.api_key, base_url=cfg.base_url, timeout=TIMEOUT, max_retries=1)
 
     async def _run_anthropic(self, cfg: Config, system: str, content: str | list[dict], tool: Tool) -> dict:
         client = self._anthropic(cfg)
@@ -433,7 +443,7 @@ class Agent:
                     **request, betas=["server-side-fallback-2026-07-01"], fallbacks="default")
             else:
                 message = await client.messages.create(**request)
-        except anthropic.APIError as e:
+        except _sdk().APIError as e:
             raise AgentError(_anthropic_message(e, cfg.model)) from e
         if message.stop_reason == "refusal":
             raise AgentError("Das Modell hat die Anfrage abgelehnt.")
@@ -524,7 +534,8 @@ def _raise_for(res: httpx.Response, model: str) -> None:
     raise AgentError(f"Anfrage abgelehnt: {detail or res.status_code}")
 
 
-def _anthropic_message(e: anthropic.APIError, model: str) -> str:
+def _anthropic_message(e: "anthropic.APIError", model: str) -> str:
+    anthropic = _sdk()
     # Vom Spezifischen zum Allgemeinen
     if isinstance(e, anthropic.AuthenticationError):
         return "Der API-Key ist ungültig."

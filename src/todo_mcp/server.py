@@ -1176,9 +1176,8 @@ async def save_uploads(form) -> list[dict]:
     saved: list[dict] = []
     try:
         for upload in uploads:
-            data = await upload.read(drops.MAX_FILE + 1)
-            if data or upload.filename:  # ein leeres Dateifeld ohne Auswahl übergehen
-                saved.append(await asyncio.to_thread(files.save, upload.filename or "", data))
+            if upload.size or upload.filename:  # ein leeres Dateifeld ohne Auswahl übergehen
+                saved.append(await asyncio.to_thread(files.save, upload.filename or "", upload.file))
     except drops.FileError as e:
         for f in saved:
             files.remove(f["stored"])
@@ -1283,6 +1282,13 @@ async def api_drops_import(request: Request) -> Response:
             parts = drops.split_import(str(body.get("text") or ""), TZ)
             if not parts:
                 return JSONResponse({"error": "Im Text wurde nichts gefunden."}, status_code=400)
+            for part in parts:
+                # Schon importiert? Unvollständig (Anhänge fehlen) heißt: die Oberfläche ersetzt ihn
+                for found in store.imported_at(part["created_at"]) if part.get("created_at") else []:
+                    if found["text"].split("\n(Anhang fehlt")[0] == part["text"]:
+                        complete = len(found["files"]) >= len(part.get("attachments", [])) and "(Anhang fehlt" not in found["text"]
+                        part["existing"] = {"id": found["id"], "complete": complete}
+                        break
             return JSONResponse({"count": len(parts), "dated": sum("created_at" in p for p in parts), "drops": parts})
         rows = body.get("drops")
         if not isinstance(rows, list) or not 0 < len(rows) <= drops.MAX_IMPORT:
@@ -1592,6 +1598,8 @@ app.router.lifespan_context = lifespan
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    # httpx meldet jede Anfrage samt Adresse – so landeten Links aus der Ablage im Log
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     # Offene Event-Streams sollen ein Deployment nicht aufhalten
     uvicorn.run(app, host="0.0.0.0", port=PORT, proxy_headers=True, forwarded_allow_ips="*", timeout_graceful_shutdown=3)
 
