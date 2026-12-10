@@ -13,7 +13,7 @@ zur Zeit, und die erfasste Zeit zeigt, wie viel davon in deine Ziele fließt.
 | ![Wochenrückblick](docs/screenshots/rueckblick.jpg) | ![Quests](docs/screenshots/quests.jpg) |
 | ![Neue Aufgabe per KI](docs/screenshots/neue-aufgabe.jpg) | ![Auf dem Handy](docs/screenshots/handy.jpg) |
 
-Alle Ansichten: Heute, Planen, Liste, Board, Kalender (Monat und Woche), Quests, Rückblick, Fokus. Karten
+Alle Ansichten: Heute, Planen, Liste, Board, Kalender (Monat und Woche), Quests, Rückblick, Fokus, Ablage. Karten
 lassen sich ziehen (Status, Datum, Tag im Plan), jede Änderung lässt sich über die Meldung unten
 rückgängig machen, und alle offenen Geräte bleiben in Echtzeit synchron.
 
@@ -45,6 +45,35 @@ Angelehnt an [Quest](https://quest.app): Ziele → Aufgaben im Tagesplan → erf
 Status: Offen (`todo`), In Arbeit (`doing`), Zurückgestellt (`deferred`), Erledigt (`done`).
 Zurückgestellte Aufgaben ruhen: Sie fehlen im Überblick und in der Standardsuche, lösen keine
 Erinnerungen aus und stehen in der Liste eingeklappt unter „Zurückgestellt“.
+
+## Ablage
+
+Wie „Notiz an mich“ in Signal, nur sortiert: Ideen, Links, Buchtipps, Zitate und alles andere, was man
+sich merken will. Ansicht **Ablage** mit Schnellfeld (Enter legt ab), Filtern nach Kategorie und Tag,
+Suche, Anheften, Archiv und „Als Aufgabe anlegen“.
+
+- **Einsortieren:** Ein Drop wird sofort gespeichert; der KI-Assistent sortiert ihn im Hintergrund in eine
+  Kategorie (bis zu 20 Drops pro Aufruf) und vergibt Tags, bei langen Notizen und Links auch eine
+  Überschrift. Die Kategorien sind eine feste, editierbare Liste. Passt keine, nimmt die KI die
+  nächstliegende und schlägt eine neue vor, die man übernimmt oder verwirft. Umbenennen in einen
+  vorhandenen Namen führt zusammen; gelöschte Kategorien werden neu einsortiert.
+- **Erfassen:** in der App; über das Teilen-Menü von Android (installierte PWA, Web Share Target `/share`);
+  per Ablage-Token (Einstellungen → Ablage), der nur Drops anlegen kann, z. B. aus einem iPhone-Kurzbefehl:
+  `POST /api/drops` mit `Authorization: Bearer <token>` und dem Text als Body; über Claude mit `add_drop`.
+- **Anhänge:** Fotos, Screenshots, PDFs und beliebige Dateien (bis zu 10 je Drop, je 25 MB) über den
+  Anhängen-Knopf, Einfügen (Strg+V) oder Hineinziehen. Fotos werden gedreht, auf 2560 px verkleinert und
+  ohne EXIF-Daten gespeichert (also ohne Ort), PNG-Screenshots bleiben verlustfrei; dazu ein Vorschaubild,
+  das auch die KI zum Einsortieren sieht. PDFs bleiben unverändert; die erste Seite wird als Vorschaubild
+  gerendert (pdfium), ihr Textanfang hilft beim Einsortieren und ist über `list_drops` durchsuchbar. Andere Dateien gibt es nur zum Herunterladen. Ablage auf der
+  Platte neben der Datenbank (`TODO_FILE_DIR`, Standard `files/` neben `TODO_DB_PATH`, auf Fly im Volume).
+- **Linkvorschau:** Für den ersten Link eines Drops holt der Server Titel, Beschreibung und Bild der Seite
+  (Open Graph, für YouTube oEmbed) – vor dem Einsortieren, damit die KI den Seitentitel kennt. Nur
+  öffentliche Adressen (jede Weiterleitung geprüft), 8 s Zeitlimit, Bild als kleines JPEG im Ablageordner.
+  Ändert sich der Link im Text, gibt es eine neue Vorschau.
+- **Teilen-Menü:** Den POST des Teilen-Menüs fängt der Service Worker ab und speichert Text und Dateien
+  zwischen; die Seite lädt sie dann mit der normalen Anmeldung hoch.
+- **Import:** Text einfügen, Vorschau, importieren. Zeilen mit Datum vorne (`[2026-03-12 14:03] Ich: …`)
+  werden zu Drops mit diesem Datum, sonst trennt eine Leerzeile.
 
 ## Aufgaben per KI anlegen
 

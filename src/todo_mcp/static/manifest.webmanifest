@@ -1,7 +1,7 @@
 {
   "name": "Aufgaben",
   "short_name": "Aufgaben",
-  "description": "Persönliche Aufgabenliste – gepflegt über Claude",
+  "description": "Persönliche Aufgabenliste und Ablage – gepflegt über Claude",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -18,6 +18,16 @@
   ],
   "shortcuts": [
     { "name": "Board", "url": "/#board", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Kalender", "url": "/#calendar", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
-  ]
+    { "name": "Kalender", "url": "/#calendar", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Ablage", "url": "/#drops", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title", "text": "text", "url": "url",
+      "files": [{ "name": "files", "accept": ["image/*", "application/pdf", "*/*"] }]
+    }
+  }
 }

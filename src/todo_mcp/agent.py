@@ -1,4 +1,5 @@
-"""KI-Assistent: macht aus einer Beschreibung in eigenen Worten fertig ausgefüllte Aufgaben.
+"""KI-Assistent: macht aus einer Beschreibung in eigenen Worten fertig ausgefüllte Aufgaben und sortiert
+Notizen der Ablage in Kategorien ein.
 
 Modellunabhängig über zwei Protokolle:
 - Anthropic (Claude) über das offizielle SDK mit Structured Outputs,
@@ -15,6 +16,7 @@ import io
 import json
 import re
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from urllib.parse import urlparse
@@ -43,6 +45,7 @@ FALLBACKS = re.compile(r"^claude-(fable-5-1|opus-5-5|opus-5|sonnet-5-5)$")
 
 MAX_TASKS = 10
 TIMEOUT = 90.0
+DROP_TEXT_LIMIT = 1500  # Zeichen je Notiz beim Einsortieren; für die Kategorie reicht der Anfang
 
 
 class AgentError(Exception):
@@ -160,6 +163,17 @@ def task_schema(strict: bool) -> dict:
     }
 
 
+@dataclass
+class Tool:
+    """Ergebnisformat eines Aufrufs: als Structured Output (Claude) oder erzwungenes Werkzeug."""
+    name: str
+    description: str
+    schema: Callable[[bool], dict]
+
+
+TASKS_TOOL = Tool("create_tasks", "Legt die beschriebenen Aufgaben an.", task_schema)
+
+
 def _valid_date(value) -> str | None:
     try:
         return date.fromisoformat(value).isoformat() if isinstance(value, str) and value else None
@@ -186,6 +200,68 @@ def clean_task(raw: dict, quest_ids: set[int]) -> dict | None:
         out["tags"] = [str(t) for t in raw["tags"] if isinstance(t, str)][:8]
     if isinstance(raw.get("quest_id"), int) and raw["quest_id"] in quest_ids:
         out["quest_id"] = raw["quest_id"]
+    return out
+
+
+# --- Ablage: Notizen einsortieren -----------------------------------------------
+
+def classify_prompt(categories: list[str], suggestions: list[str], rejected: list[str], tags: list[str]) -> str:
+    return f"""Du sortierst Notizen, die sich der Nutzer selbst geschickt hat („Notiz an mich“), in seine Ablage ein.
+Du bekommst je Notiz ein JSON-Objekt mit id, text und gegebenenfalls files (Anhänge, bei PDFs mit Textanfang)
+und link (Vorschau der verlinkten Seite: Seite – Titel – Beschreibung); ein Bild direkt danach ist das Foto
+bzw. die erste PDF-Seite dieser Notiz. Gib für jede Notiz genau einen Eintrag mit derselben id zurück.
+Fotos, Screenshots und PDFs ohne Text nach ihrem Inhalt einordnen (Quittung, Rezept, Buchcover, Ticket …).
+
+- **category:** genau eine der Kategorien unten, in exakt dieser Schreibweise. Entscheide nach dem Inhalt,
+  nicht nach der Form: ein Link zu einem Rezept ist ein Rezept, wenn es diese Kategorie gibt.
+- **suggestion:** nur wenn keine Kategorie wirklich passt und die Notiz zu einer Art von Inhalt gehört, die
+  wiederkommen dürfte – dann ein kurzer neuer Kategoriename im Stil der vorhandenen (ein bis zwei Wörter).
+  category ist trotzdem die nächstliegende vorhandene. Offene Vorschläge wiederverwenden statt Varianten
+  zu erfinden. Im Zweifel kein Vorschlag (null).
+- **title:** eine kurze Überschrift (höchstens 60 Zeichen), wenn die Notiz länger als etwa 100 Zeichen
+  ist oder vor allem aus einem Foto, einer Datei oder einem Link ohne Vorschau besteht (dann: worum es auf
+  der Seite geht, soweit aus URL und Text erkennbar); sonst null. Links mit Vorschau brauchen keine.
+  Nichts erfinden.
+- **tags:** null bis drei kurze Schlagwörter in Kleinbuchstaben ohne #, vorhandene bevorzugen.
+
+Kategorien: {", ".join(categories)}
+Offene Vorschläge: {", ".join(suggestions) or "(keine)"}
+Nicht mehr vorschlagen: {", ".join(rejected) or "(keine)"}
+Vorhandene Tags: {", ".join(tags[:80]) or "(keine)"}"""
+
+
+def classify_schema(categories: list[str], strict: bool) -> dict:
+    """Wie task_schema: strict mit null-Typen für Structured Outputs, sonst nur das Nötigste als Pflicht."""
+    optional = {
+        "suggestion": ({"type": "string"}, "Neue Kategorie, nur wenn keine passt"),
+        "title": ({"type": "string"}, "Kurze Überschrift für lange Notizen und Links"),
+    }
+    props: dict = {
+        "id": {"type": "integer"},
+        "category": {"type": "string", "enum": categories},
+        "tags": {"type": "array", "items": {"type": "string"}, "description": "Bis zu drei Schlagwörter"},
+    }
+    for name, (schema, desc) in optional.items():
+        props[name] = {"anyOf": [schema, {"type": "null"}], "description": desc} if strict else {**schema, "description": desc}
+    item = {"type": "object", "properties": props, "required": list(props) if strict else ["id", "category"],
+            "additionalProperties": False}
+    return {"type": "object", "properties": {"drops": {"type": "array", "items": item}},
+            "required": ["drops"], "additionalProperties": False}
+
+
+def clean_classification(raw: dict, categories: list[str], ids: set[int]) -> dict | None:
+    if not isinstance(raw, dict) or raw.get("id") not in ids:
+        return None
+    by_lower = {c.lower(): c for c in categories}
+    out: dict = {"id": raw["id"], "category": by_lower.get(str(raw.get("category") or "").strip().lower())}
+    suggestion = str(raw.get("suggestion") or "").strip()[:40]
+    # Ein „Vorschlag“, den es schon gibt, ist keiner
+    if suggestion and suggestion.lower() not in by_lower:
+        out["suggestion"] = suggestion
+    if isinstance(raw.get("title"), str) and raw["title"].strip():
+        out["title"] = raw["title"].strip()[:80]
+    if isinstance(raw.get("tags"), list):
+        out["tags"] = [str(t).strip().lstrip("#").lower() for t in raw["tags"] if isinstance(t, str) and t.strip()][:3]
     return out
 
 
@@ -285,37 +361,70 @@ class Agent:
         data = res.json().get("data") or res.json().get("models") or []
         return sorted({str(m.get("id") or m.get("name", "")).removeprefix("models/") for m in data if isinstance(m, dict)} - {""})
 
-    async def run(self, text: str) -> tuple[str, list[dict]]:
+    def ready(self) -> bool:
+        cfg = self.config()
+        return bool((cfg.api_key or cfg.provider == "custom") and cfg.model)
+
+    def _ready_config(self) -> Config:
         cfg = self.config()
         if not cfg.api_key and cfg.provider != "custom":
             raise AgentError("Kein API-Key hinterlegt – unter Einstellungen → KI-Assistent einrichten.")
         if not cfg.model:
             raise AgentError("Kein Modell gewählt – unter Einstellungen → KI-Assistent einrichten.")
-        system = system_prompt(self.store, datetime.now(self.tz))
-        result = await (self._run_anthropic(cfg, system, text) if cfg.provider == "anthropic"
-                        else self._run_openai(cfg, system, text))
+        return cfg
+
+    async def _call(self, system: str, content: str | list[dict], tool: Tool) -> dict:
+        """content: Text oder Bausteine {"type": "text", "text"} bzw. {"type": "image", "data": base64-JPEG}."""
+        cfg = self._ready_config()
+        return await (self._run_anthropic(cfg, system, content, tool) if cfg.provider == "anthropic"
+                      else self._run_openai(cfg, system, content, tool))
+
+    async def run(self, text: str) -> tuple[str, list[dict]]:
+        result = await self._call(system_prompt(self.store, datetime.now(self.tz)), text, TASKS_TOOL)
         quest_ids = {q["id"] for q in self.store.quests()}
         tasks = [t for t in (clean_task(raw, quest_ids) for raw in (result.get("tasks") or [])[:MAX_TASKS]) if t]
         if not tasks:
             raise AgentError(str(result.get("reply") or "Das Modell hat keine Aufgabe erkannt. Beschreib sie etwas genauer."))
         return str(result.get("reply") or ""), tasks
 
+    async def classify(self, drops: list[dict], categories: list[str], rejected: list[str]) -> list[dict]:
+        """Ordnet Notizen aus der Ablage Kategorien zu; liefert je Notiz id, category, suggestion, title, tags."""
+        system = classify_prompt(categories, self.store.drop_suggestions(), rejected, self.store.drop_tags())
+        tool = Tool("sort_drops", "Ordnet die Notizen Kategorien zu.", lambda strict: classify_schema(categories, strict))
+        blocks: list[dict] = []
+        for d in drops:
+            item = {"id": d["id"], "text": d["text"][:DROP_TEXT_LIMIT], **({"files": d["files"]} if d.get("files") else {})}
+            blocks.append({"type": "text", "text": json.dumps(item, ensure_ascii=False)})
+            if d.get("image"):
+                blocks.append({"type": "image", "data": d["image"]})
+        try:
+            result = await self._call(system, blocks, tool)
+        except AgentError:
+            if not any(b["type"] == "image" for b in blocks):
+                raise
+            # Nicht jedes Modell versteht Bilder – dann nach Text und Dateinamen
+            result = await self._call(system, [b for b in blocks if b["type"] == "text"], tool)
+        ids = {d["id"] for d in drops}
+        return [c for c in (clean_classification(raw, categories, ids) for raw in result.get("drops") or []) if c]
+
     def _anthropic(self, cfg: Config) -> anthropic.AsyncAnthropic:
         return anthropic.AsyncAnthropic(api_key=cfg.api_key, base_url=cfg.base_url, timeout=TIMEOUT, max_retries=1)
 
-    async def _run_anthropic(self, cfg: Config, system: str, text: str) -> dict:
+    async def _run_anthropic(self, cfg: Config, system: str, content: str | list[dict], tool: Tool) -> dict:
         client = self._anthropic(cfg)
+        if isinstance(content, list):
+            content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b["data"]}}
+                       if b["type"] == "image" else b for b in content]
         request = {"model": cfg.model, "max_tokens": 16000, "system": system,
-                   "messages": [{"role": "user", "content": text}]}
+                   "messages": [{"role": "user", "content": content}]}
         output_config: dict = {}
         if EFFORT.match(cfg.model):
             output_config["effort"] = "low"  # einfache Extraktion: schnell und günstig
         if STRUCTURED.match(cfg.model):
-            output_config["format"] = {"type": "json_schema", "schema": task_schema(strict=True)}
+            output_config["format"] = {"type": "json_schema", "schema": tool.schema(True)}
         else:  # ältere Modelle: ein Werkzeug, dessen Aufruf erzwungen wird
-            request["tools"] = [{"name": "create_tasks", "description": "Legt die beschriebenen Aufgaben an.",
-                                 "input_schema": task_schema(strict=False)}]
-            request["tool_choice"] = {"type": "tool", "name": "create_tasks"}
+            request["tools"] = [{"name": tool.name, "description": tool.description, "input_schema": tool.schema(False)}]
+            request["tool_choice"] = {"type": "tool", "name": tool.name}
         if output_config:
             request["output_config"] = output_config
         try:
@@ -329,22 +438,24 @@ class Agent:
         if message.stop_reason == "refusal":
             raise AgentError("Das Modell hat die Anfrage abgelehnt.")
         if message.stop_reason == "max_tokens":
-            raise AgentError("Die Antwort war zu lang. Beschreib weniger Aufgaben auf einmal.")
+            raise AgentError("Die Antwort war zu lang. Bitte weniger auf einmal.")
         for block in message.content:
-            if block.type == "tool_use" and block.name == "create_tasks":
+            if block.type == "tool_use" and block.name == tool.name:
                 return block.input if isinstance(block.input, dict) else {}
             if block.type == "text":
                 return _json_object(block.text)
-        raise AgentError("Das Modell hat keine Aufgaben geliefert.")
+        raise AgentError("Das Modell hat kein Ergebnis geliefert.")
 
-    async def _run_openai(self, cfg: Config, system: str, text: str) -> dict:
+    async def _run_openai(self, cfg: Config, system: str, content: str | list[dict], tool: Tool) -> dict:
+        if isinstance(content, list):
+            content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b['data']}"}}
+                       if b["type"] == "image" else b for b in content]
         body = {
             "model": cfg.model,
-            "messages": [{"role": "system", "content": system + "\n\nRufe dafür das Werkzeug create_tasks auf."},
-                         {"role": "user", "content": text}],
+            "messages": [{"role": "system", "content": system + f"\n\nRufe dafür das Werkzeug {tool.name} auf."},
+                         {"role": "user", "content": content}],
             "tools": [{"type": "function", "function": {
-                "name": "create_tasks", "description": "Legt die beschriebenen Aufgaben an.",
-                "parameters": task_schema(strict=False)}}],
+                "name": tool.name, "description": tool.description, "parameters": tool.schema(False)}}],
             "tool_choice": "required",
         }
         async with httpx.AsyncClient(timeout=TIMEOUT) as http:
@@ -359,7 +470,7 @@ class Agent:
             raise AgentError("Unerwartete Antwort vom Anbieter.")
         for call in message.get("tool_calls") or []:
             fn = call.get("function") or {}
-            if fn.get("name") == "create_tasks":
+            if fn.get("name") == tool.name:
                 args = fn.get("arguments")
                 return args if isinstance(args, dict) else _json_object(args or "")
         return _json_object(message.get("content") or "")
@@ -369,7 +480,7 @@ def _json_object(text: str) -> dict:
     """JSON aus einer Textantwort holen, auch wenn das Modell es in Fließtext oder ```json verpackt."""
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end <= start:
-        raise AgentError("Das Modell hat keine Aufgaben geliefert.")
+        raise AgentError("Das Modell hat kein Ergebnis geliefert.")
     try:
         data = json.loads(text[start:end + 1])
     except json.JSONDecodeError:

@@ -48,7 +48,8 @@ class Live:
             self.loop.call_later(COALESCE, self._flush)
 
     def _payload(self, pending: dict[str, set[int | None]]) -> dict:
-        getters = {"tasks": self.store.get_task, "quests": self.store.get_quest, "sessions": self.store.get_session}
+        getters = {"tasks": self.store.get_task, "quests": self.store.get_quest, "sessions": self.store.get_session,
+                   "drops": self.store.get_drop}
         data: dict = {"etag": self.etag(), "deleted": {}}
         for kind, get in getters.items():
             rows, gone = [], []

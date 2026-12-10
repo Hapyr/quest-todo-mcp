@@ -61,6 +61,38 @@ CREATE TABLE IF NOT EXISTS sessions (     -- erfasste Fokuszeit
 CREATE INDEX IF NOT EXISTS idx_sessions_task ON sessions(task_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_start ON sessions(started_at);
 
+CREATE TABLE IF NOT EXISTS drops (        -- Ablage: Notizen an mich, automatisch einsortiert
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    text       TEXT NOT NULL,
+    title      TEXT,                      -- kurze Überschrift für lange Notizen und Links
+    category   TEXT,                      -- NULL = unsortiert
+    suggestion TEXT,                      -- neue Kategorie, die die KI vorschlägt, wenn keine passt
+    tags       TEXT NOT NULL DEFAULT '[]',
+    source     TEXT NOT NULL DEFAULT 'app' CHECK (source IN ('app', 'share', 'claude', 'import')),
+    pinned     INTEGER NOT NULL DEFAULT 0,
+    archived   INTEGER NOT NULL DEFAULT 0,
+    sorted_at  TEXT,                      -- NULL = wartet auf die KI
+    link       TEXT,                      -- Linkvorschau als JSON: url, title, description, site, image
+    link_at    TEXT,                      -- NULL = Link noch nicht angeschaut
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_drops_created ON drops(created_at);
+CREATE TABLE IF NOT EXISTS drop_files (   -- Anhänge: Fotos, PDFs und andere Dateien
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    drop_id    INTEGER NOT NULL,
+    name       TEXT NOT NULL,             -- ursprünglicher Dateiname
+    kind       TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'file')),
+    mime       TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    width      INTEGER,
+    height     INTEGER,
+    excerpt    TEXT,                      -- Textanfang eines PDFs, für die KI und die Suche
+    stored     TEXT NOT NULL,             -- zufälliger Dateiname im Ablageordner
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_drop_files_drop ON drop_files(drop_id);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value INTEGER NOT NULL
@@ -119,6 +151,11 @@ class Store:
             if col.split()[0] not in cols:
                 self._conn.execute(f"ALTER TABLE tasks ADD COLUMN {col}")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_plan ON tasks(plan_date)")
+        # Linkvorschau kam nach der Ablage dazu
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(drops)")}
+        for col in ("link TEXT", "link_at TEXT"):
+            if col.split()[0] not in cols:
+                self._conn.execute(f"ALTER TABLE drops ADD COLUMN {col}")
 
     def _migrate_deferred(self) -> None:
         """Ältere Datenbanken kennen den Status 'deferred' nicht. SQLite kann einen CHECK-Constraint
@@ -150,7 +187,7 @@ class Store:
         self._x("UPDATE meta SET value = value + 1 WHERE key = 'version'")
 
     def _changed(self, kind: str, *ids: int | None) -> None:
-        """Version hochzählen und Beobachter informieren. kind: tasks, quests, sessions oder settings."""
+        """Version hochzählen und Beobachter informieren. kind: tasks, quests, sessions, drops oder settings."""
         self._bump()
         for listener in self.listeners:
             for ident in ids:
@@ -267,6 +304,126 @@ class Store:
         self._changed("tasks", *tasks)
         self._changed("quests", quest_id)
         return deleted
+
+    # --- Ablage -----------------------------------------------------------
+
+    # Was die Oberfläche von einem Anhang sieht; Speicherort und PDF-Text bleiben auf dem Server
+    FILE_FIELDS = ("id", "drop_id", "name", "kind", "mime", "size", "width", "height")
+
+    def _drops(self, rows: list[sqlite3.Row], internal: bool = False) -> list[dict]:
+        """Zeilen mit ihren Anhängen; internal liefert auch Speicherort und PDF-Text."""
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["tags"] = json.loads(d["tags"])
+            d["pinned"], d["archived"] = bool(d["pinned"]), bool(d["archived"])
+            d["link"] = json.loads(d["link"]) if d["link"] else None
+            if d["link"] and not internal:  # Speichername des Vorschaubilds bleibt auf dem Server
+                d["link"]["image"] = bool(d["link"].get("image"))
+            d["files"] = []
+            out.append(d)
+        if out:
+            by_id = {d["id"]: d for d in out}
+            marks = ", ".join("?" for _ in by_id) if len(by_id) < 500 else None
+            sql = "SELECT * FROM drop_files" + (f" WHERE drop_id IN ({marks})" if marks else "") + " ORDER BY id"
+            for f in self._q(sql, list(by_id) if marks else []):
+                if f["drop_id"] in by_id:
+                    by_id[f["drop_id"]]["files"].append(dict(f) if internal else {k: f[k] for k in self.FILE_FIELDS})
+        return out
+
+    def get_drop(self, drop_id: int, internal: bool = False) -> dict | None:
+        rows = self._drops(self._q("SELECT * FROM drops WHERE id = ?", (drop_id,)), internal)
+        return rows[0] if rows else None
+
+    def all_drops(self) -> list[dict]:
+        return self._drops(self._q("SELECT * FROM drops ORDER BY id"))
+
+    def query_drops(self, where: list[str], params: list, limit: int) -> list[dict]:
+        sql = "SELECT * FROM drops" + (" WHERE " + " AND ".join(where) if where else "")
+        sql += " ORDER BY pinned DESC, created_at DESC, id DESC LIMIT ?"
+        return self._drops(self._q(sql, [*params, limit]))
+
+    def unsorted_drops(self, limit: int) -> list[dict]:
+        return self._drops(self._q("SELECT * FROM drops WHERE sorted_at IS NULL ORDER BY id LIMIT ?", (limit,)), internal=True)
+
+    def drops_without_preview(self, limit: int) -> list[dict]:
+        return self._drops(self._q("SELECT * FROM drops WHERE link_at IS NULL ORDER BY id LIMIT ?", (limit,)), internal=True)
+
+    def set_link(self, drop_id: int, link: dict | None, now: str) -> None:
+        """Ohne updated_at: Die Vorschau ist keine Änderung durch den Nutzer."""
+        self._x("UPDATE drops SET link = ?, link_at = ? WHERE id = ?",
+                (json.dumps(link, ensure_ascii=False) if link else None, now, drop_id))
+        self._changed("drops", drop_id)
+
+    def add_files(self, drop_id: int, files: list[dict], now: str) -> None:
+        for f in files:
+            fields = {**f, "drop_id": drop_id, "created_at": now}
+            self._x(f"INSERT INTO drop_files ({', '.join(fields)}) VALUES ({', '.join('?' for _ in fields)})", list(fields.values()))
+        self._changed("drops", drop_id)
+
+    def get_file(self, file_id: int) -> dict | None:
+        rows = self._q("SELECT * FROM drop_files WHERE id = ?", (file_id,))
+        return dict(rows[0]) if rows else None
+
+    def delete_file(self, file_id: int) -> dict | None:
+        """Liefert die gelöschte Zeile, damit die Datei auf der Platte mit weg kann."""
+        f = self.get_file(file_id)
+        if f:
+            self._x("DELETE FROM drop_files WHERE id = ?", (file_id,))
+            self._changed("drops", f["drop_id"])
+        return f
+
+    def insert_drops(self, rows: list[dict], now: str) -> list[dict]:
+        """Mehrere auf einmal (Import); created_at darf vorgegeben sein."""
+        ids = []
+        for fields in rows:
+            fields = {"created_at": now, **fields, "tags": json.dumps(fields.get("tags") or []), "updated_at": now}
+            cols = ", ".join(fields)
+            marks = ", ".join("?" for _ in fields)
+            ids.append(self._x(f"INSERT INTO drops ({cols}) VALUES ({marks})", list(fields.values())).lastrowid)
+        self._changed("drops", *ids)
+        return [self.get_drop(i) for i in ids]
+
+    def update_drop(self, drop_id: int, fields: dict, now: str) -> dict | None:
+        if self.get_drop(drop_id) is None:
+            return None
+        if "tags" in fields:
+            fields["tags"] = json.dumps(fields["tags"] or [])
+        fields["updated_at"] = now
+        assignments = ", ".join(f"{k} = ?" for k in fields)
+        self._x(f"UPDATE drops SET {assignments} WHERE id = ?", [*fields.values(), drop_id])
+        self._changed("drops", drop_id)
+        return self.get_drop(drop_id)
+
+    def update_drops_where(self, where: str, params: list, fields: dict, now: str) -> int:
+        """Sammeländerung, z. B. wenn eine Kategorie umbenannt oder ein Vorschlag übernommen wird."""
+        ids = [r["id"] for r in self._q(f"SELECT id FROM drops WHERE {where}", params)]
+        if ids:
+            assignments = ", ".join(f"{k} = ?" for k in {**fields, "updated_at": now})
+            self._x(f"UPDATE drops SET {assignments} WHERE {where}", [*fields.values(), now, *params])
+            self._changed("drops", *ids)
+        return len(ids)
+
+    def delete_drop(self, drop_id: int) -> list[str]:
+        """Löscht Drop samt Anhängen; liefert deren Speichernamen zum Entfernen von der Platte."""
+        stored = [r["stored"] for r in self._q("SELECT stored FROM drop_files WHERE drop_id = ?", (drop_id,))]
+        self._x("DELETE FROM drop_files WHERE drop_id = ?", (drop_id,))
+        self._x("DELETE FROM drops WHERE id = ?", (drop_id,))
+        self._changed("drops", drop_id)
+        return stored
+
+    def drop_categories_used(self) -> list[dict]:
+        rows = self._q("""SELECT category, COUNT(*) AS total FROM drops
+                          WHERE category IS NOT NULL AND NOT archived GROUP BY category""")
+        return [dict(r) for r in rows]
+
+    def drop_suggestions(self) -> list[str]:
+        return [r["suggestion"] for r in self._q("SELECT DISTINCT suggestion FROM drops WHERE suggestion IS NOT NULL")]
+
+    def drop_tags(self) -> list[str]:
+        rows = self._q("""SELECT j.value AS tag FROM drops, json_each(drops.tags) AS j
+                          GROUP BY j.value ORDER BY COUNT(*) DESC LIMIT 200""")
+        return [r["tag"] for r in rows]
 
     # --- Fokuszeit --------------------------------------------------------
 

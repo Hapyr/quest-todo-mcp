@@ -2,7 +2,8 @@
 
 Neue Aufgaben entstehen ausschließlich über die MCP-Tools; die Website zeigt sie an und erlaubt
 Bearbeiten, Statuswechsel und Löschen. Dazu kommen Quests (übergeordnete Ziele), die Tagesplanung
-ohne feste Uhrzeiten und ein Fokus-Timer, der die Arbeitszeit je Aufgabe erfasst.
+ohne feste Uhrzeiten, ein Fokus-Timer, der die Arbeitszeit je Aufgabe erfasst, und die Ablage für
+Notizen an mich, die die KI in Kategorien einsortiert.
 """
 
 import asyncio
@@ -10,15 +11,17 @@ import base64
 import contextlib
 import gzip
 import hashlib
+import hmac
 import html
 import logging
 import os
 import re
+import secrets
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo
 
 import uvicorn
@@ -28,10 +31,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
 from pydantic import Field
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import MutableHeaders, UploadFile
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
+from . import drops, links
 from .agent import SKILL_NAME, Agent, AgentError, skill_zip
 from .auth import KeyAuth
 from .db import OPEN_STATUSES, PRIORITIES, QUEST_STATUSES, STATUSES, Store
@@ -59,6 +63,8 @@ agent = Agent(store, ACCESS_KEY, TZ)
 # VAPID verlangt eine https:- oder mailto:-Adresse als Absenderkennung
 push = Push(store, TZ, contact=os.environ.get(
     "TODO_PUSH_CONTACT", PUBLIC_URL if PUBLIC_URL.startswith("https://") else "mailto:todo@localhost"))
+files = drops.FileStore(Path(os.environ.get("TODO_FILE_DIR", Path(DB_PATH).parent / "files")))
+sorter = drops.Sorter(store, agent, files, lambda: now_iso())
 
 INSTRUCTIONS = """Persönliche Aufgabenliste des Nutzers. Neue Aufgaben legst nur du an; der Nutzer kann
 Aufgaben zusätzlich in der Weboberfläche bearbeiten. Lies deshalb vor Änderungen den aktuellen Stand.
@@ -79,7 +85,10 @@ Aufgaben zusätzlich in der Weboberfläche bearbeiten. Lies deshalb vor Änderun
   Offene Aufgaben mit plan_date in der Vergangenheit rutschen automatisch in den heutigen Plan.
 - Zeit wird über den Fokus-Timer erfasst (`start_focus`/`stop_focus`), Auswertung mit `time_report`.
 - Beim Anlegen: kurzer Titel mit Verb; in notes eine knappe Beschreibung (worum es geht, bei mehreren
-  Schritten eine kurze Checkliste). Nichts erfinden, was der Nutzer nicht gesagt hat."""
+  Schritten eine kurze Checkliste). Nichts erfinden, was der Nutzer nicht gesagt hat.
+- Ablage: Was sich der Nutzer nur merken will („merk dir“, „leg ab“, ein Link, eine Idee, ein Buchtipp,
+  ein Zitat), kommt per `add_drop` in die Ablage – wörtlich, ohne Umformulieren. Die App sortiert es
+  selbst in Kategorien ein. Was zu erledigen ist, bleibt eine Aufgabe (`add_task`). Suchen mit `list_drops`."""
 
 mcp = MCPServer(
     name="todo",
@@ -182,7 +191,12 @@ def weekly_target() -> float:
 
 
 def settings_payload() -> dict:
-    return {"weekly_target_hours": weekly_target()}
+    return {
+        "weekly_target_hours": weekly_target(),
+        "drop_categories": drops.categories(store),
+        "drop_sorting": {"ready": agent.ready(), "error": sorter.error},
+        "drop_token": bool(store.get_setting("drop_token_hash")),
+    }
 
 
 def data_etag() -> str:
@@ -516,6 +530,150 @@ def time_report(
     }
 
 
+# --- Ablage ---------------------------------------------------------------
+
+
+def require_drop(drop_id: int) -> dict:
+    drop = store.get_drop(drop_id)
+    if drop is None:
+        raise ToolError(f"Drop {drop_id} existiert nicht")
+    return drop
+
+
+def check_category(name: str) -> str:
+    found = drops.find_category(store, name)
+    if found is None:
+        raise ToolError(f"Unbekannte Kategorie '{name}'. Vorhanden: {', '.join(drops.categories(store))}")
+    return found
+
+
+def check_drop_text(text: str, allow_empty: bool = False) -> str:
+    """Leer ist nur erlaubt, wenn der Drop Anhänge hat."""
+    text = text.strip()
+    if not text and not allow_empty:
+        raise ToolError("Der Text darf nicht leer sein")
+    if len(text) > drops.MAX_TEXT:
+        raise ToolError(f"Der Text ist zu lang (höchstens {drops.MAX_TEXT} Zeichen)")
+    return text
+
+
+def create_drop(text: str, source: str, category: str | None = None, tags: list[str] | None = None,
+                attachments: list[dict] | None = None, created_at: str | None = None) -> dict:
+    """Ohne Kategorie sortiert die KI im Hintergrund ein; das Ergebnis kommt live in der Oberfläche an.
+    attachments: schon gespeicherte Dateien (FileStore.save). created_at: z. B. das Datum aus einem Export."""
+    fields: dict = {"text": check_drop_text(text, allow_empty=bool(attachments)), "source": source, "tags": clean_tags(tags or [])}
+    if created_at:
+        fields["created_at"] = check_stamp(created_at)
+    now = now_iso()
+    if category:
+        fields.update(category=check_category(category), sorted_at=now)
+    drop = store.insert_drops([fields], now)[0]
+    if attachments:
+        store.add_files(drop["id"], attachments, now)
+        drop = store.get_drop(drop["id"])
+    sorter.kick()  # Linkvorschau und – ohne Kategorie – Einsortieren im Hintergrund
+    return drop
+
+
+@mcp.tool(title="In der Ablage merken", annotations=WRITE)
+def add_drop(
+    text: Annotated[str, Field(description="Die Notiz wörtlich, Links vollständig")],
+    category: Annotated[str | None, Field(description="Nur wenn der Nutzer eine nennt; sonst sortiert die App selbst ein")] = None,
+    tags: list[str] | None = None,
+) -> dict:
+    """Etwas in der Ablage des Nutzers speichern, das er sich merken will: Idee, Link, Buch- oder Filmtipp,
+    Zitat, Wissen. Keine Aufgaben – was zu erledigen ist, gehört per add_task auf die Aufgabenliste."""
+    return create_drop(text, "claude", category, tags)
+
+
+@mcp.tool(title="Ablage durchsuchen", annotations=READ)
+def list_drops(
+    category: str | None = None,
+    tag: str | None = None,
+    search: Annotated[str | None, Field(description="Teiltext in Text oder Überschrift")] = None,
+    include_archived: bool = False,
+    limit: int = 50,
+) -> dict:
+    """Notizen aus der Ablage, neueste zuerst (angeheftete oben), dazu alle Kategorien mit Anzahl.
+    Anhänge (Fotos, PDFs) erscheinen mit Namen; ansehen kann sie der Nutzer in der App. Die Suche
+    findet auch Dateinamen und Text in PDFs."""
+    where, params = ([] if include_archived else ["NOT archived"]), []
+    if category:
+        where.append("category = ? COLLATE NOCASE")
+        params.append(category)
+    if tag:
+        where.append("EXISTS (SELECT 1 FROM json_each(drops.tags) WHERE value = ? COLLATE NOCASE)")
+        params.append(tag.lstrip("#"))
+    if search:
+        where.append("""(text LIKE ? OR title LIKE ? OR EXISTS (SELECT 1 FROM drop_files f
+                         WHERE f.drop_id = drops.id AND (f.name LIKE ? OR f.excerpt LIKE ?)))""")
+        params += [f"%{search}%"] * 4
+    found = store.query_drops(where, params, max(1, min(limit, 500)))
+    used = {r["category"]: r["total"] for r in store.drop_categories_used()}
+    return {"count": len(found), "drops": found,
+            "categories": [{"name": c, "count": used.get(c, 0)} for c in drops.categories(store)]}
+
+
+@mcp.tool(title="Drop ändern", annotations=WRITE)
+def update_drop(
+    drop_id: int,
+    text: str | None = None,
+    title: Annotated[str | None, Field(description="Leerer String entfernt die Überschrift")] = None,
+    category: Annotated[str | None, Field(description="Vorhandene Kategorie; leerer String = unsortiert")] = None,
+    tags: Annotated[list[str] | None, Field(description="Ersetzt alle Tags; [] entfernt sie")] = None,
+    pinned: bool | None = None,
+    archived: bool | None = None,
+) -> dict:
+    """Felder eines Drops ändern. Nicht angegebene Felder bleiben unverändert."""
+    current = require_drop(drop_id)
+    fields: dict = {}
+    if text is not None:
+        fields["text"] = check_drop_text(text, allow_empty=bool(current["files"]))
+        if links.first_url(fields["text"]) != links.first_url(current["text"]):
+            fields.update(link=None, link_at=None)  # anderer Link, neue Vorschau
+    if title is not None:
+        fields["title"] = title.strip()[:120] or None
+    if category is not None:
+        # Eine Entscheidung des Nutzers: die KI fasst den Drop danach nicht mehr an
+        fields.update(category=check_category(category) if category.strip() else None, suggestion=None, sorted_at=now_iso())
+    if tags is not None:
+        fields["tags"] = clean_tags(tags)
+    if pinned is not None:
+        fields["pinned"] = int(pinned)
+    if archived is not None:
+        fields["archived"] = int(archived)
+    if not fields:
+        return current
+    if "link_at" in fields:
+        forget_link(drop_id)
+    updated = store.update_drop(drop_id, fields, now_iso())
+    if "link_at" in fields:
+        sorter.kick()
+    return updated
+
+
+def forget_link(drop_id: int) -> None:
+    """Vorschaubild eines Links von der Platte nehmen."""
+    drop = store.get_drop(drop_id, internal=True)
+    if drop and drop["link"] and drop["link"].get("image"):
+        files.remove(drop["link"]["image"])
+
+
+@mcp.tool(
+    title="Drops löschen",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False),
+)
+def delete_drops(drop_ids: list[int]) -> dict:
+    """Drops endgültig löschen. Zum Aufräumen lieber archivieren (update_drop archived=true)."""
+    for drop_id in drop_ids:
+        require_drop(drop_id)
+    for drop_id in drop_ids:
+        forget_link(drop_id)
+        for stored in store.delete_drop(drop_id):
+            files.remove(stored)
+    return {"deleted": drop_ids}
+
+
 # --- Weboberfläche ---------------------------------------------------------
 
 _failed_logins: dict[str, list[float]] = {}
@@ -619,7 +777,7 @@ def index_page() -> tuple[bytes, bytes, str]:
         scripts = re.findall(rb"<script>(.*?)</script>", raw, re.S)
         hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(x).digest()).decode()}'" for x in scripts)
         csp = (f"default-src 'self'; script-src {hashes}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-               "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; worker-src 'self'; "
+               "font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
                "manifest-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'")
         _page_cache.update(mtime=mtime, raw=raw, gz=gzip.compress(raw, 9), etag=f'"{hashlib.sha1(raw).hexdigest()[:16]}"', csp=csp)
     return _page_cache["raw"], _page_cache["gz"], _page_cache["etag"]
@@ -674,7 +832,8 @@ async def api_tasks(request: Request) -> Response:
         return Response(status_code=304, headers={"ETag": etag})
     body = JSONResponse({
         "today": today().isoformat(), "now": now_iso(), "tasks": store.all_tasks(),
-        "quests": store.quests(), "sessions": store.sessions(), "settings": settings_payload(),
+        "quests": store.quests(), "sessions": store.sessions(), "drops": store.all_drops(),
+        "settings": settings_payload(),
     }).body
     return compressed(request, body, "application/json", {"ETag": etag, "Cache-Control": "no-cache"})
 
@@ -888,10 +1047,13 @@ async def api_agent_config(request: Request) -> Response:
         return denied
     try:
         body = await request.json()
-        return JSONResponse(agent.save(
+        saved = agent.save(
             str(body.get("provider", "")), str(body.get("base_url") or ""), str(body.get("model") or ""),
             str(body["api_key"]) if body.get("api_key") else None, bool(body.get("clear_key")),
-        ))
+        )
+        store.touch_settings()
+        sorter.kick()  # mit neuer KI-Konfiguration liegengebliebene Drops einsortieren
+        return JSONResponse(saved)
     except AgentError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     except (ValueError, AttributeError):
@@ -936,6 +1098,287 @@ async def api_settings(request: Request) -> Response:
         return JSONResponse(settings_payload())
     except (KeyError, ValueError, TypeError):
         return JSONResponse({"error": "Wochenziel muss zwischen 0 und 168 Stunden liegen"}, status_code=400)
+
+
+# --- Ablage: Weboberfläche, Teilen-Menü und Kurzbefehl ------------------------
+
+DROP_EDITABLE = {"text", "title", "category", "tags", "pinned", "archived"}
+
+
+def drop_body(body, allowed: set[str]) -> dict:
+    if not isinstance(body, dict) or not set(body) <= allowed:
+        raise ToolError(f"Erlaubte Felder: {', '.join(sorted(allowed))}")
+    for key in ("text", "title", "category"):
+        if key in body and not isinstance(body[key], str):
+            raise ToolError(f"{key} muss ein Text sein")
+    for key in ("pinned", "archived"):
+        if key in body and not isinstance(body[key], bool):
+            raise ToolError(f"{key} muss true oder false sein")
+    if "tags" in body and not (isinstance(body["tags"], list) and all(isinstance(t, str) for t in body["tags"])):
+        raise ToolError("tags muss eine Liste von Texten sein")
+    return body
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def capture_allowed(request: Request) -> Response | None:
+    """Ablegen geht aus der Oberfläche (Cookie) oder per Ablage-Token, z. B. aus einem iPhone-Kurzbefehl.
+    Der Token darf nur das: neue Drops anlegen."""
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        return guard(request)
+    stored = store.get_setting("drop_token_hash") or ""
+    candidate = token_hash(header[7:].strip())
+    if error := await throttled(request, lambda: bool(stored) and hmac.compare_digest(candidate, stored), "Ungültiger Ablage-Token"):
+        return JSONResponse({"error": error}, status_code=401)
+    return None
+
+
+@mcp.custom_route("/api/drops", methods=["POST"])
+async def api_create_drop(request: Request) -> Response:
+    """JSON {"text": …}, ein Formular (Feld text, beliebig viele Dateien) oder der Text als Body (text/plain)."""
+    if denied := await capture_allowed(request):
+        return denied
+    uploaded: list[dict] = []
+    try:
+        content_type = request.headers.get("content-type", "")
+        source = "app"
+        if content_type.startswith("application/json"):
+            body = drop_body(await request.json(), {"text", "category", "tags"})
+        elif content_type.startswith(("multipart/form-data", "application/x-www-form-urlencoded")):
+            form = await request.form()
+            text, created_at = form.get("text"), form.get("created_at")
+            body = {"text": text if isinstance(text, str) else ""}
+            source = form.get("source") if form.get("source") in ("share", "import") else "app"
+            # Ein Datum gibt es nur beim Import (Anhänge aus einem Export), sonst gilt jetzt
+            if source == "import" and isinstance(created_at, str) and created_at:
+                body["created_at"] = created_at
+            uploaded = await save_uploads(form)
+        else:
+            body = {"text": (await request.body()).decode()}
+        return JSONResponse(create_drop(body.get("text", ""), source, body.get("category"), body.get("tags"),
+                                        uploaded, body.get("created_at")))
+    except ToolError as e:
+        for f in uploaded:
+            files.remove(f["stored"])
+        return tool_error(e)
+    except (ValueError, TypeError):
+        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+
+
+async def save_uploads(form) -> list[dict]:
+    """Alle Dateien eines Formulars prüfen und speichern (Fotos verkleinert, ohne EXIF)."""
+    uploads = [v for _, v in form.multi_items() if isinstance(v, UploadFile)]
+    if len(uploads) > drops.MAX_FILES:
+        raise ToolError(f"Höchstens {drops.MAX_FILES} Dateien je Anfrage")
+    saved: list[dict] = []
+    try:
+        for upload in uploads:
+            data = await upload.read(drops.MAX_FILE + 1)
+            if data or upload.filename:  # ein leeres Dateifeld ohne Auswahl übergehen
+                saved.append(await asyncio.to_thread(files.save, upload.filename or "", data))
+    except drops.FileError as e:
+        for f in saved:
+            files.remove(f["stored"])
+        raise ToolError(str(e))
+    return saved
+
+
+@mcp.custom_route("/api/drops/{drop_id:int}/files", methods=["POST"])
+async def api_drop_files(request: Request) -> Response:
+    """Weitere Anhänge an einen Drop – die Oberfläche lädt große Mengen in Portionen hoch."""
+    if denied := guard(request):
+        return denied
+    drop_id = request.path_params["drop_id"]
+    uploaded: list[dict] = []
+    try:
+        drop = require_drop(drop_id)
+        uploaded = await save_uploads(await request.form())
+        if not uploaded:
+            raise ToolError("Keine Datei dabei")
+        if len(drop["files"]) + len(uploaded) > drops.MAX_FILES_PER_DROP:
+            raise ToolError(f"Höchstens {drops.MAX_FILES_PER_DROP} Anhänge je Drop")
+        store.add_files(drop_id, uploaded, now_iso())
+        return JSONResponse(store.get_drop(drop_id))
+    except ToolError as e:
+        for f in uploaded:
+            files.remove(f["stored"])
+        return tool_error(e)
+
+
+@mcp.custom_route("/files/{file_id:int}", methods=["GET"])
+@mcp.custom_route("/files/{file_id:int}/thumb", methods=["GET"])
+async def drop_file(request: Request) -> Response:
+    """Anhänge nur mit Anmeldung. Fotos und PDFs werden angezeigt, alles andere nur heruntergeladen."""
+    if not logged_in(request):
+        return Response(status_code=401)
+    f = store.get_file(request.path_params["file_id"])
+    thumb = request.url.path.endswith("/thumb")
+    if f is None or (thumb and f["kind"] == "file") or not (path := files.path(f["stored"], thumb)).is_file():
+        return Response(status_code=404)
+    disposition = "inline" if f["kind"] in ("image", "pdf") else "attachment"
+    headers = {"Cache-Control": "private, max-age=31536000, immutable",
+               "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(f['name'])}"}
+    if f["kind"] != "pdf":  # der PDF-Betrachter des Browsers verträgt keine Sandbox
+        headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return FileResponse(path, media_type="image/jpeg" if thumb else f["mime"], headers=headers)
+
+
+@mcp.custom_route("/drops/{drop_id:int}/link.jpg", methods=["GET"])
+async def link_image(request: Request) -> Response:
+    if not logged_in(request):
+        return Response(status_code=401)
+    drop = store.get_drop(request.path_params["drop_id"], internal=True)
+    stored = ((drop or {}).get("link") or {}).get("image")
+    if not stored or not (path := files.path(stored)).is_file():
+        return Response(status_code=404)
+    # Die Adresse enthält den Zeitpunkt der Vorschau (?v=…), daher darf lange gecacht werden
+    return FileResponse(path, media_type="image/jpeg", headers={
+        "Cache-Control": "private, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+@mcp.custom_route("/api/files/{file_id:int}", methods=["DELETE"])
+async def api_file(request: Request) -> Response:
+    if denied := guard(request):
+        return denied
+    f = store.get_file(request.path_params["file_id"])
+    if f is None:
+        return JSONResponse({"error": "Datei existiert nicht"}, status_code=404)
+    drop = store.get_drop(f["drop_id"])
+    if drop and not drop["text"].strip() and len(drop["files"]) == 1:
+        return JSONResponse({"error": "Das ist der ganze Inhalt – lösch stattdessen den Drop."}, status_code=400)
+    store.delete_file(f["id"])
+    files.remove(f["stored"])
+    return Response(status_code=204)
+
+
+@mcp.custom_route("/api/drops/{drop_id:int}", methods=["PATCH", "DELETE"])
+async def api_drop(request: Request) -> Response:
+    if denied := guard(request):
+        return denied
+    drop_id = request.path_params["drop_id"]
+    try:
+        if request.method == "DELETE":
+            delete_drops([drop_id])
+            return Response(status_code=204)
+        return JSONResponse(update_drop(drop_id, **drop_body(await request.json(), DROP_EDITABLE)))
+    except ToolError as e:
+        return tool_error(e)
+    except (ValueError, TypeError):
+        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+
+
+@mcp.custom_route("/api/drops/import", methods=["POST"])
+async def api_drops_import(request: Request) -> Response:
+    """{"text": …, "preview": true} teilt eingefügten Text in Drops und zeigt sie (mit Verweisen auf Anhänge);
+    {"drops": [{text, created_at}, …]} legt die in der Vorschau ausgewählten an. Drops mit Anhängen lädt
+    die Oberfläche einzeln über /api/drops hoch."""
+    if denied := guard(request):
+        return denied
+    try:
+        body = await request.json()
+        if body.get("preview"):
+            parts = drops.split_import(str(body.get("text") or ""), TZ)
+            if not parts:
+                return JSONResponse({"error": "Im Text wurde nichts gefunden."}, status_code=400)
+            return JSONResponse({"count": len(parts), "dated": sum("created_at" in p for p in parts), "drops": parts})
+        rows = body.get("drops")
+        if not isinstance(rows, list) or not 0 < len(rows) <= drops.MAX_IMPORT:
+            raise ToolError(f"drops muss eine Liste mit 1 bis {drops.MAX_IMPORT} Einträgen sein")
+        clean = []
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("text"), str):
+                raise ToolError("Jeder Drop braucht einen Text")
+            fields = {"text": check_drop_text(row["text"]), "source": "import"}
+            if isinstance(row.get("created_at"), str) and row["created_at"]:
+                fields["created_at"] = check_stamp(row["created_at"])
+            clean.append(fields)
+    except ToolError as e:
+        return tool_error(e)
+    except (ValueError, AttributeError):
+        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    created = store.insert_drops(clean, now_iso())
+    sorter.kick()
+    return JSONResponse({"count": len(created)})
+
+
+@mcp.custom_route("/api/drops/sort", methods=["POST"])
+async def api_drops_sort(request: Request) -> Response:
+    """Einsortieren erneut anstoßen, z. B. nach einem Fehler beim Anbieter."""
+    if denied := guard(request):
+        return denied
+    sorter.kick()
+    return JSONResponse({"ok": True})
+
+
+@mcp.custom_route("/api/drop-categories/{action:str}", methods=["POST"])
+async def api_drop_categories(request: Request) -> Response:
+    """add, rename (in eine vorhandene = zusammenführen), delete (Drops werden neu einsortiert),
+    accept und reject (Vorschlag der KI)."""
+    if denied := guard(request):
+        return denied
+    action = request.path_params["action"]
+    try:
+        body = await request.json()
+        name, new_name = drops.clean_category(str(body.get("name") or "")), drops.clean_category(str(body.get("new_name") or ""))
+    except (ValueError, AttributeError):
+        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    if not name:
+        return JSONResponse({"error": "Name fehlt"}, status_code=400)
+    names, existing, now = drops.categories(store), drops.find_category(store, name), now_iso()
+    if action in ("add", "accept"):
+        if not existing:
+            if len(names) >= drops.MAX_CATEGORIES:
+                return JSONResponse({"error": f"Höchstens {drops.MAX_CATEGORIES} Kategorien"}, status_code=400)
+            drops.save_categories(store, [*names, name])
+        if action == "accept":
+            store.update_drops_where("suggestion = ? COLLATE NOCASE", [name], {"category": existing or name, "suggestion": None}, now)
+    elif action == "reject":
+        drops.reject(store, name)
+        store.update_drops_where("suggestion = ? COLLATE NOCASE", [name], {"suggestion": None}, now)
+    elif action in ("rename", "delete"):
+        if not existing:
+            return JSONResponse({"error": f"Kategorie '{name}' existiert nicht"}, status_code=404)
+        if action == "rename":
+            if not new_name:
+                return JSONResponse({"error": "Der neue Name fehlt"}, status_code=400)
+            target = drops.find_category(store, new_name)
+            if target and target != existing:  # in eine vorhandene Kategorie zusammenführen
+                drops.save_categories(store, [n for n in names if n != existing])
+            else:
+                target = new_name
+                drops.save_categories(store, [target if n == existing else n for n in names])
+            store.update_drops_where("category = ?", [existing], {"category": target}, now)
+        else:
+            if len(names) == 1:
+                return JSONResponse({"error": "Mindestens eine Kategorie muss bleiben"}, status_code=400)
+            drops.save_categories(store, [n for n in names if n != existing])
+            store.update_drops_where("category = ?", [existing], {"category": None, "sorted_at": None}, now)
+            sorter.kick()
+    else:
+        return JSONResponse({"error": "Unbekannte Aktion"}, status_code=404)
+    return JSONResponse({"categories": drops.categories(store)})
+
+
+@mcp.custom_route("/api/drops/token", methods=["POST", "DELETE"])
+async def api_drop_token(request: Request) -> Response:
+    """Ablage-Token für Kurzbefehle und Skripte: wird nur einmal angezeigt, gespeichert ist nur sein Hash."""
+    if denied := guard(request):
+        return denied
+    token = None if request.method == "DELETE" else "drop_" + secrets.token_urlsafe(24)
+    store.set_setting("drop_token_hash", token_hash(token) if token else "")
+    store.touch_settings()
+    return JSONResponse({"token": token, "url": f"{PUBLIC_URL}/api/drops"})
+
+
+@mcp.custom_route("/share", methods=["GET", "POST"])
+async def share(request: Request) -> Response:
+    """Ziel des Teilen-Menüs (Web Share Target). Den POST fängt der Service Worker ab, legt Text und
+    Dateien zwischen und die Seite lädt sie mit der normalen Anmeldung hoch. Hier landet nur, wer
+    (noch) keinen Service Worker hat."""
+    return RedirectResponse("/#drops", status_code=303)
 
 
 @mcp.custom_route("/oauth/login", methods=["GET", "POST"])
@@ -1013,6 +1456,8 @@ async def api_security_action(request: Request) -> Response:
         return JSONResponse({"recovery_codes": auth.new_recovery_codes()})
     if action == "logout-all":
         auth.revoke_all()
+        store.set_setting("drop_token_hash", "")  # auch Kurzbefehle verlieren den Zugang
+        store.touch_settings()
         live.close_all()
         return with_session(JSONResponse({"ok": True}))
     return JSONResponse({"error": "Unbekannte Aktion"}, status_code=404)
@@ -1085,6 +1530,8 @@ app = mcp.streamable_http_app(
 )
 
 MAX_BODY = 1_000_000  # Bytes; die größten echten Anfragen sind Beschreibungen mit wenigen KB
+MAX_UPLOAD = 60_000_000  # nur für Anhänge (bis zu 10 Dateien je Anfrage, je 25 MB nach Prüfung)
+UPLOAD_PATH = re.compile(r"/api/drops(/\d+/files)?")
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -1106,7 +1553,8 @@ class SecurityHeaders:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         length = dict(scope["headers"]).get(b"content-length", b"0")
-        if length.isdigit() and int(length) > MAX_BODY:
+        limit = MAX_UPLOAD if UPLOAD_PATH.fullmatch(scope["path"]) else MAX_BODY
+        if length.isdigit() and int(length) > limit:
             response = Response("Anfrage zu groß", status_code=413)
             return await response(scope, receive, send)
 
@@ -1127,14 +1575,16 @@ _mcp_lifespan = app.router.lifespan_context
 
 @contextlib.asynccontextmanager
 async def lifespan(app_):
-    """MCP-Sessions plus Erinnerungs-Takt im Hintergrund."""
+    """MCP-Sessions plus Erinnerungs-Takt und Einsortieren der Ablage im Hintergrund."""
     live.start()
     reminders = asyncio.create_task(push.run())
+    sorting = asyncio.create_task(sorter.run())
     try:
         async with _mcp_lifespan(app_):
             yield
     finally:
         reminders.cancel()
+        sorting.cancel()
 
 
 app.router.lifespan_context = lifespan
