@@ -57,6 +57,10 @@ Suche, Anheften, Archiv und „Als Aufgabe anlegen“.
   Überschrift. Die Kategorien sind eine feste, editierbare Liste. Passt keine, nimmt die KI die
   nächstliegende und schlägt eine neue vor, die man übernimmt oder verwirft. Umbenennen in einen
   vorhandenen Namen führt zusammen; gelöschte Kategorien werden neu einsortiert.
+  Die KI bekommt neben dem Text auch die Linkvorschau und den Textanfang der verlinkten Seite und vergibt
+  bis zu fünf Tags zum Thema. Unter „Kategorien“ stehen eigene **Hinweise fürs Einsortieren** (Freitext, geht
+  in jeden Aufruf mit) und „Alle neu einsortieren“.
+- **Ansichten:** chronologisch, als Buckets je Kategorie oder je Tag (am Desktop Spalten, am Handy Stapel).
 - **Erfassen:** in der App; über das Teilen-Menü von Android (installierte PWA, Web Share Target `/share`);
   per Ablage-Token (Einstellungen → Ablage), der nur Drops anlegen kann, z. B. aus einem iPhone-Kurzbefehl:
   `POST /api/drops` mit `Authorization: Bearer <token>` und dem Text als Body; über Claude mit `add_drop`.
@@ -72,8 +76,6 @@ Suche, Anheften, Archiv und „Als Aufgabe anlegen“.
   Ändert sich der Link im Text, gibt es eine neue Vorschau.
 - **Teilen-Menü:** Den POST des Teilen-Menüs fängt der Service Worker ab und speichert Text und Dateien
   zwischen; die Seite lädt sie dann mit der normalen Anmeldung hoch.
-- **Import:** Text einfügen, Vorschau, importieren. Zeilen mit Datum vorne (`[2026-03-12 14:03] Ich: …`)
-  werden zu Drops mit diesem Datum, sonst trennt eine Leerzeile.
 
 ## Aufgaben per KI anlegen
 
@@ -118,6 +120,12 @@ Ein geheimer Key (`TODO_ACCESS_KEY`) schützt alles, optional zusätzlich ein zw
   OAuth verbinden: `claude mcp add --transport http --scope user todo https://<app>.fly.dev/mcp`, dann `/mcp`
   → Authentifizieren.
 - **Überall abmelden** (Einstellungen → Sicherheit) beendet alle Browser-Sitzungen und OAuth-Verbindungen.
+- Sitzungs-Cookies sind mit einem zufälligen Geheimnis signiert, das nur in der Datenbank liegt – aus dem Key
+  allein lässt sich keins bauen. „Überall abmelden“, das Einschalten von 2FA und ein Key-Wechsel erzeugen ein neues.
+- Bremse gegen Durchprobieren: 10 Fehlversuche je Adresse (IPv6: je /64-Netz) in 15 Minuten; falsche 2FA-Codes
+  nach richtigem Key zählen zusätzlich über alle Adressen (5 in 15 Minuten).
+- Anfragen sind auf 1 MB begrenzt (Uploads 60 MB), auch ohne `Content-Length`. Bilder, die sich nicht verkleinert
+  entpacken lassen (PNG, WebP, GIF), werden über 12 Megapixel abgelehnt – die Maschine hat nur 256 MB.
 - **Key wechseln** (`fly secrets set TODO_ACCESS_KEY=…`): Beim Start werden alle OAuth-Clients und -Tokens
   gelöscht, alle Cookies ungültig; 2FA und der gespeicherte LLM-Key werden zurückgesetzt (sie sind mit dem
   alten Key verschlüsselt).

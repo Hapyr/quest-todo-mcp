@@ -215,12 +215,16 @@ def clean_task(raw: dict, quest_ids: set[int]) -> dict | None:
 
 # --- Ablage: Notizen einsortieren -----------------------------------------------
 
-def classify_prompt(categories: list[str], suggestions: list[str], rejected: list[str], tags: list[str]) -> str:
+def classify_prompt(categories: list[str], suggestions: list[str], rejected: list[str], tags: list[str], hints: str = "") -> str:
+    hint_block = f"\n\nHinweise des Nutzers zum Einsortieren (gehen vor):\n{hints.strip()}" if hints.strip() else ""
     return f"""Du sortierst Notizen, die sich der Nutzer selbst geschickt hat („Notiz an mich“), in seine Ablage ein.
-Du bekommst je Notiz ein JSON-Objekt mit id, text und gegebenenfalls files (Anhänge, bei PDFs mit Textanfang)
-und link (Vorschau der verlinkten Seite: Seite – Titel – Beschreibung); ein Bild direkt danach ist das Foto
-bzw. die erste PDF-Seite dieser Notiz. Gib für jede Notiz genau einen Eintrag mit derselben id zurück.
-Fotos, Screenshots und PDFs ohne Text nach ihrem Inhalt einordnen (Quittung, Rezept, Buchcover, Ticket …).
+Du bekommst je Notiz ein JSON-Objekt mit id, text und gegebenenfalls files (Anhänge, bei PDFs mit Textanfang),
+link (Vorschau der verlinkten Seite: Seite – Titel – Beschreibung) und page (Textanfang der verlinkten
+Seite); ein Bild direkt danach ist das Foto bzw. die erste PDF-Seite dieser Notiz. Gib für jede Notiz
+genau einen Eintrag mit derselben id zurück.
+Lies den Inhalt wirklich: Worum geht es in dem Buch, dem Artikel, dem Video, auf dem Foto? Was der Nutzer
+selbst dazuschreibt, ist der wichtigste Hinweis und geht vor. Fotos, Screenshots und PDFs ohne Text nach
+ihrem Inhalt einordnen (Quittung, Rezept, Buchcover, Poster, Ticket …).
 
 - **category:** genau eine der Kategorien unten, in exakt dieser Schreibweise. Entscheide nach dem Inhalt,
   nicht nach der Form: ein Link zu einem Rezept ist ein Rezept, wenn es diese Kategorie gibt.
@@ -232,12 +236,17 @@ Fotos, Screenshots und PDFs ohne Text nach ihrem Inhalt einordnen (Quittung, Rez
   ist oder vor allem aus einem Foto, einer Datei oder einem Link ohne Vorschau besteht (dann: worum es auf
   der Seite geht, soweit aus URL und Text erkennbar); sonst null. Links mit Vorschau brauchen keine.
   Nichts erfinden.
-- **tags:** null bis drei kurze Schlagwörter in Kleinbuchstaben ohne #, vorhandene bevorzugen.
+- **tags:** ein bis fünf Schlagwörter in Kleinbuchstaben ohne #, die das **Thema** benennen – worum es
+  inhaltlich geht (z. B. „psychedelika“, „robotik“, „sydney“, „techno“), dazu gern Personen, Orte, Projekte.
+  Keine Tags für die Form oder die Kategorie („link“, „webseite“, „buch“, „foto“, „notiz“): die sind schon
+  bekannt. Notizen zum selben Thema sollen denselben Tag tragen – deshalb zuerst prüfen, ob ein
+  vorhandener Tag das Thema trifft, und sonst einen allgemeinen, wiederverwendbaren neuen wählen statt
+  einer Variante. Lieber ein treffender Tag als drei vage; ist kein Thema erkennbar, eine leere Liste.
 
 Kategorien: {", ".join(categories)}
 Offene Vorschläge: {", ".join(suggestions) or "(keine)"}
 Nicht mehr vorschlagen: {", ".join(rejected) or "(keine)"}
-Vorhandene Tags: {", ".join(tags[:80]) or "(keine)"}"""
+Vorhandene Tags: {", ".join(tags[:120]) or "(keine)"}{hint_block}"""
 
 
 def classify_schema(categories: list[str], strict: bool) -> dict:
@@ -249,7 +258,7 @@ def classify_schema(categories: list[str], strict: bool) -> dict:
     props: dict = {
         "id": {"type": "integer"},
         "category": {"type": "string", "enum": categories},
-        "tags": {"type": "array", "items": {"type": "string"}, "description": "Bis zu drei Schlagwörter"},
+        "tags": {"type": "array", "items": {"type": "string"}, "description": "Bis zu fünf Schlagwörter zum Thema"},
     }
     for name, (schema, desc) in optional.items():
         props[name] = {"anyOf": [schema, {"type": "null"}], "description": desc} if strict else {**schema, "description": desc}
@@ -271,7 +280,7 @@ def clean_classification(raw: dict, categories: list[str], ids: set[int]) -> dic
     if isinstance(raw.get("title"), str) and raw["title"].strip():
         out["title"] = raw["title"].strip()[:80]
     if isinstance(raw.get("tags"), list):
-        out["tags"] = [str(t).strip().lstrip("#").lower() for t in raw["tags"] if isinstance(t, str) and t.strip()][:3]
+        out["tags"] = [str(t).strip().lstrip("#").lower() for t in raw["tags"] if isinstance(t, str) and t.strip()][:5]
     return out
 
 
@@ -397,13 +406,13 @@ class Agent:
             raise AgentError(str(result.get("reply") or "Das Modell hat keine Aufgabe erkannt. Beschreib sie etwas genauer."))
         return str(result.get("reply") or ""), tasks
 
-    async def classify(self, drops: list[dict], categories: list[str], rejected: list[str]) -> list[dict]:
+    async def classify(self, drops: list[dict], categories: list[str], rejected: list[str], hints: str = "") -> list[dict]:
         """Ordnet Notizen aus der Ablage Kategorien zu; liefert je Notiz id, category, suggestion, title, tags."""
-        system = classify_prompt(categories, self.store.drop_suggestions(), rejected, self.store.drop_tags())
+        system = classify_prompt(categories, self.store.drop_suggestions(), rejected, self.store.drop_tags(), hints)
         tool = Tool("sort_drops", "Ordnet die Notizen Kategorien zu.", lambda strict: classify_schema(categories, strict))
         blocks: list[dict] = []
         for d in drops:
-            item = {"id": d["id"], "text": d["text"][:DROP_TEXT_LIMIT], **({"files": d["files"]} if d.get("files") else {})}
+            item = {"id": d["id"], "text": d["text"][:DROP_TEXT_LIMIT], **{k: d[k] for k in ("files", "link", "page") if d.get(k)}}
             blocks.append({"type": "text", "text": json.dumps(item, ensure_ascii=False)})
             if d.get("image"):
                 blocks.append({"type": "image", "data": d["image"]})

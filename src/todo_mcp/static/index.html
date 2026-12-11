@@ -2,12 +2,12 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f8fafd" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#131314" media="(prefers-color-scheme: dark)">
 <title>Aufgaben</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%230b57d0'/%3E%3Cpath d='M7 12.5l3.2 3.2L17 9' stroke='white' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%231b2a8a'/%3E%3Ccircle cx='31.5' cy='18.5' r='9.5' fill='%23ffb238'/%3E%3Ccircle cx='12.5' cy='12.5' r='2.2' fill='%23ff7a59'/%3E%3Cpath d='M11.5 25.5 L20 34 L38 12.5' stroke='%23ffffff' stroke-width='4.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
 <!-- Nur die verwendeten Symbole laden (wenige KB statt der ganzen Schrift). Neues Symbol? Hier alphabetisch ergänzen. -->
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=add,add_task,archive,arrow_back,arrow_forward,attach_file,auto_awesome,auto_stories,calendar_month,center_focus_strong,check,check_circle,checklist,chevron_left,chevron_right,close,content_copy,description,download,emoji_events,error,event,event_available,event_busy,extension,flag,folder,history,image,inbox,info,insights,lightbulb,link,logout,more_time,notifications,notifications_active,notifications_off,pause,pause_circle,picture_as_pdf,pin,play_arrow,play_circle,push_pin,radio_button_unchecked,rocket_launch,schedule,search,search_off,sell,send,settings,shield,task_alt,timelapse,timer,unarchive,upload,verified_user,view_kanban,view_week,wb_sunny&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=add,add_task,archive,arrow_back,arrow_forward,attach_file,auto_awesome,auto_stories,calendar_month,center_focus_strong,check,check_circle,checklist,chevron_left,chevron_right,close,content_copy,description,download,emoji_events,error,event,event_available,event_busy,expand_less,expand_more,extension,flag,folder,history,image,inbox,info,insights,lightbulb,link,logout,menu,more_time,notifications,notifications_active,notifications_off,pause,pause_circle,picture_as_pdf,pin,play_arrow,play_circle,push_pin,radio_button_unchecked,restart_alt,rocket_launch,schedule,search,search_off,sell,send,settings,shield,task_alt,timelapse,timer,tune,unarchive,upload,verified_user,view_kanban,view_week,wb_sunny&display=block" rel="stylesheet">
 <style>
   :root {
     color-scheme: light dark;
@@ -68,7 +68,35 @@
     position: sticky; top: 0; z-index: 10; background: var(--bg);
     padding: 8px max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   }
-  .bar { display: flex; align-items: center; gap: 12px; height: 56px; }
+  .bar { display: flex; align-items: center; gap: 12px; height: 56px; position: relative; }
+  header { padding-bottom: 8px; }
+  #view-title { white-space: nowrap; }
+  #view-filter:empty { display: none; }
+  .icon-btn.quick { display: none; }
+
+  /* --- Seitenleiste --- */
+  body { --side: 232px; }
+  body.nav-collapsed { --side: 64px; }
+  #side {
+    position: fixed; left: 0; top: 72px; bottom: 0; width: var(--side); z-index: 9; display: flex; flex-direction: column;
+    padding: 4px 8px max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: var(--bg);
+  }
+  .side-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .side-foot { border-top: 1px solid var(--divider); padding-top: 6px; margin-top: 6px; }
+  .side-cap { font-size: 12px; color: var(--text-3); padding: 14px 12px 4px; white-space: nowrap; }
+  .side-scroll > .side-cap:first-child { padding-top: 4px; }
+  .side-item {
+    width: 100%; height: 40px; padding: 0 12px; border: 0; border-radius: 20px; background: transparent; cursor: pointer;
+    display: flex; align-items: center; gap: 12px; font-weight: 500; color: var(--text-2); text-align: left; white-space: nowrap; overflow: hidden;
+  }
+  .side-item:hover { background: var(--hover); }
+  .side-item[aria-pressed="true"] { background: var(--primary-container); color: var(--on-primary-container); }
+  .side-item .label { overflow: hidden; text-overflow: ellipsis; }
+  .side-item .dot { margin: 0 6px; }
+  body.nav-collapsed .side-cap, body.nav-collapsed .side-item .label, body.nav-collapsed #side-projects { display: none; }
+  body.nav-collapsed .side-item { padding: 0; justify-content: center; }
+  main { margin-left: var(--side); }
+  .scrim { display: none; }
   .brand { display: flex; align-items: center; gap: 10px; font-size: 22px; color: var(--text-2); flex-shrink: 0; }
   .brand svg { width: 32px; height: 32px; }
   .search {
@@ -85,7 +113,6 @@
   .sync { width: 8px; height: 8px; border-radius: 50%; background: #1e8e3e; flex-shrink: 0; transition: background .3s; }
   .sync.stale { background: var(--text-3); }
 
-  .toolbar { display: flex; align-items: center; gap: 12px; padding: 12px 0; flex-wrap: wrap; }
   .segmented { display: inline-flex; border: 1px solid var(--outline); border-radius: 20px; overflow: hidden; flex-shrink: 0; }
   .segmented button {
     height: 36px; padding: 0 16px; border: 0; background: transparent; cursor: pointer; display: flex;
@@ -95,8 +122,6 @@
   .segmented button:hover { background: var(--hover); }
   .segmented button[aria-pressed="true"] { background: var(--primary-container); color: var(--on-primary-container); }
   .segmented .icon { font-size: 18px; }
-  .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
-  .chips::-webkit-scrollbar { display: none; }
   .chip {
     height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--outline); background: transparent;
     cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 500;
@@ -240,20 +265,9 @@
   .dlg { padding: 24px; }
   .dlg-head { display: flex; gap: 12px; align-items: flex-start; }
   .dlg-head h3 { flex: 1; font-size: 22px; font-weight: 400; margin: 4px 0 0; overflow-wrap: anywhere; }
-  .dlg-status { margin: 12px 0 4px; }
-  .badge {
-    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 14px;
-    font-size: 13px; font-weight: 500; background: var(--container-high); color: var(--text-2);
-  }
-  .badge.doing { background: var(--primary-container); color: var(--on-primary-container); }
   .fields { margin: 16px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; }
   .fields dt { color: var(--text-2); display: flex; align-items: center; gap: 8px; }
   .fields dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .dlg-notes {
-    margin-top: 20px; padding: 16px; border-radius: 12px; background: var(--container); white-space: pre-wrap;
-    overflow-wrap: anywhere; color: var(--text);
-  }
-  .dlg-notes a { color: var(--primary); }
   .dlg-head .title-input {
     flex: 1; font-family: inherit; font-size: 22px; font-weight: 400; line-height: 1.3; color: var(--text); border: 0; background: transparent;
     resize: none; padding: 6px 10px; margin: -2px 0 0 -10px; border-radius: 8px; overflow: hidden; outline: none;
@@ -422,6 +436,9 @@
   .plan .backlog { flex-basis: 288px; position: sticky; left: 0; z-index: 3; box-shadow: 10px 0 12px -12px rgba(0,0,0,.35); }
   .plan .column h2 b { font-weight: 500; }
   .plan .column h2 small { color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .plan .week-start { margin-left: 14px; }
+  .plan .week-start::before { content: ""; position: absolute; left: -14px; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--outline); }
+  .plan .column:not(.backlog) { position: relative; }
   .plan .today-col { box-shadow: inset 0 3px 0 var(--primary); }
   .plan .today-col h2 { color: var(--primary); }
   .plan .past { opacity: .8; }
@@ -707,14 +724,25 @@
   }
   .capture:focus-within { box-shadow: var(--elev-2); }
   .capture textarea {
-    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; resize: none; color: var(--text);
+    flex: none; min-width: 0; border: 0; outline: 0; background: transparent; resize: none; color: var(--text);
     font: inherit; font-size: 15px; line-height: 1.45; padding: 8px 0; max-height: 240px;
   }
   .capture textarea::placeholder { color: var(--text-3); }
   .capture .send { background: var(--primary); color: var(--on-primary); }
   .capture .send:hover { background: var(--primary); box-shadow: var(--shadow); }
-  .drop-bar { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-top: 16px; }
-  .drop-bar::-webkit-scrollbar { display: none; }
+  .drop-tools { display: flex; align-items: center; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  .drop-bar { flex-wrap: wrap; max-height: 72px; overflow: hidden; }
+  .drop-bar.open { max-height: none; }
+  .drop-bar .chip[aria-pressed="true"] { order: -1; }
+  .buckets { display: flex; gap: 16px; align-items: flex-start; overflow-x: auto; margin: 16px auto 0; padding-bottom: 12px; max-width: 1760px; }
+  .bucket { flex: 0 0 400px; min-width: 0; background: var(--container); border-radius: var(--radius); padding: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+  .bucket h2 { font-size: 14px; font-weight: 500; margin: 4px 6px 12px; display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+  .bucket h2 .count { margin-left: auto; min-width: 24px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--container-high); display: grid; place-items: center; font-size: 12px; }
+  .bucket-list { max-height: calc(100vh - 300px); min-height: 60px; overflow-y: auto; }
+  .bucket-list .panel { flex-shrink: 0; }
+  .bucket-more { display: none; margin-top: 8px; }
+  .hints-input { min-height: 110px; font-size: 14px; margin-top: 8px; }
+  .drop-bar { display: flex; gap: 8px; margin-top: 12px; }
   .chip .n { color: var(--text-3); font-weight: 400; }
   .chip[aria-pressed="true"] .n { color: inherit; opacity: .7; }
   .notice {
@@ -725,18 +753,38 @@
   .notice.bad > .icon { color: var(--danger); }
   .notice .grow { flex: 1; min-width: 180px; }
   .notice .btn { height: 32px; padding: 0 14px; }
+  .drop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  .drop.dt {
+    aspect-ratio: 1; min-width: 0; padding: 0; display: flex; flex-direction: column; overflow: hidden; position: relative;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--elev-1);
+  }
+  .drop.dt + .drop.dt { border-top: 1px solid var(--line); }
+  .drop.dt:hover { background: var(--surface); box-shadow: var(--elev-2); }
+  .dt-cover { flex: 0 0 50%; min-height: 0; position: relative; background: var(--container); }
+  .dt-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .dt-count { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 2px; padding: 2px 8px 2px 4px; border-radius: 10px; font-size: 12px; background: rgba(0, 0, 0, .6); color: #fff; }
+  .dt-count .icon { font-size: 14px; }
+  .dt-body { flex: 1; min-height: 0; overflow: hidden; padding: 12px 12px 0; position: relative; }
+  .dt-body::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 18px; background: linear-gradient(transparent, var(--surface)); }
+  .dt-body .drop-title { font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .has-cover .dt-body .drop-title { -webkit-line-clamp: 2; }
+  .dt-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; color: var(--text-2); }
+  .dt-body > .dt-text:first-child, .dt-pin + .dt-text { font-size: 14.5px; color: var(--text); }
+  .dt-text a { color: var(--primary); }
+  .dt-pin { position: absolute; right: 8px; top: 8px; font-size: 16px; color: var(--primary); z-index: 1; }
+  .dt-docs { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; align-items: flex-start; }
+  .dt-docs .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dt-foot { padding: 6px 12px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .dt-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .dt-link:hover { color: var(--primary); }
+  .dt-link .icon { font-size: 14px; }
+  .dt-foot .meta { margin: 0; flex-wrap: nowrap; overflow: hidden; }
+  .dt-foot .meta .tag { flex-shrink: 0; }
+  .bucket-list.drop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
   .drop { display: block; padding: 12px 16px; cursor: pointer; }
-  .drop + .drop { border-top: 1px solid var(--divider); }
   .drop:hover { background: var(--hover); }
   .drop-title { font-weight: 500; font-size: 15px; margin-bottom: 2px; overflow-wrap: anywhere; }
-  .drop-text {
-    white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; overflow: hidden;
-    display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical;
-  }
-  .drop-text a, .import-preview a { color: var(--primary); }
-  .drop .link-card + .meta, .drop .drop-files + .meta { margin-top: 2px; }
   .drop .meta { align-items: center; }
-  .drop .when { margin-left: auto; padding-left: 8px; color: var(--text-3); font-size: 12px; }
   button.tag { border: 0; cursor: pointer; font-family: inherit; }
   button.tag:hover { background: var(--outline); }
   .tag.suggest { background: var(--primary-container); color: var(--on-primary-container); }
@@ -758,8 +806,6 @@
     font: inherit; font-size: 15px; padding: 0 16px; height: 40px; outline: none;
   }
   .icon-btn.armed { width: auto; padding: 0 12px; border-radius: 20px; background: var(--danger); color: var(--surface); font-weight: 500; }
-  .import-preview { margin-top: 14px; }
-  .import-preview p { margin: 0 0 8px; color: var(--text-2); }
   .capture-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .capture.dragover { outline: 2px dashed var(--primary); outline-offset: 2px; }
   .pending { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
@@ -776,49 +822,10 @@
   .file-chip .icon { color: var(--primary); }
   .file-chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .file-chip .sz { color: var(--text-3); font-size: 12px; flex-shrink: 0; }
-  .drop-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
-  .drop-images { display: flex; gap: 6px; margin: 2px 0 8px; overflow-x: auto; scrollbar-width: none; }
-  .drop-images::-webkit-scrollbar { display: none; }
-  .drop-images a { flex-shrink: 0; position: relative; line-height: 0; }
-  .drop-images img { height: 150px; width: auto; max-width: 260px; border-radius: 10px; object-fit: cover; background: var(--container); }
-  .drop-images.single img { height: auto; max-height: 300px; max-width: 100%; }
-  .doc-card {
-    display: flex; flex-direction: column; width: 168px; border-radius: 10px; overflow: hidden; text-decoration: none;
-    color: var(--text); border: 1px solid var(--line); background: var(--surface);
-  }
-  .doc-card:hover { box-shadow: var(--elev-2); }
-  .doc-card img { width: 100%; height: 132px; object-fit: cover; object-position: top; background: #fff; border-bottom: 1px solid var(--line); }
-  .doc-card .file-chip { border-radius: 0; background: transparent; }
-  .link-card {
-    display: flex; max-width: 560px; margin: 2px 0 8px; border-radius: 12px; overflow: hidden; text-decoration: none;
-    color: var(--text); border: 1px solid var(--line); background: var(--surface);
-  }
-  .link-card:hover { box-shadow: var(--elev-2); }
-  .link-card img { width: 112px; min-height: 84px; object-fit: cover; flex-shrink: 0; background: var(--container); }
-  .link-card .lc { padding: 10px 14px; min-width: 0; display: flex; flex-direction: column; gap: 2px; justify-content: center; }
-  .lc-site { font-size: 12px; color: var(--text-3); display: flex; align-items: center; gap: 4px; }
-  .lc-site .icon { font-size: 14px; }
-  .lc-title, .lc-desc { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-  .lc-title { font-weight: 500; font-size: 14.5px; }
-  .lc-desc { font-size: 13px; color: var(--text-2); }
   .attachments { display: grid; gap: 6px; margin-top: 12px; }
   .attachments .att { display: flex; align-items: center; gap: 6px; }
   .attachments .file-chip { flex: 1; min-width: 0; }
   .attachments img { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; }
-  .imp-list { max-height: 380px; overflow-y: auto; }
-  .imp-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; cursor: pointer; }
-  .imp-row + .imp-row { border-top: 1px solid var(--divider); }
-  .imp-row input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--primary); flex-shrink: 0; }
-  .imp-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
-  .imp-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-  .imp-text a { color: var(--primary); }
-  .imp-att { display: flex; flex-wrap: wrap; gap: 4px; }
-  .imp-row .when { color: var(--text-3); font-size: 12px; }
-  .tag.missing { color: var(--danger); text-decoration: line-through; }
-  .import-preview .set-row { margin: 0 0 8px; }
-  .import-preview .set-row p { margin: 0; }
-  label.btn { cursor: pointer; }
-  .import-input { min-height: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 
   @media (max-width: 760px) {
     .dlg { padding: 20px 16px; }
@@ -826,8 +833,23 @@
     .seg-status { display: grid; grid-template-columns: 1fr 1fr; border-radius: 12px; }
     .seg-status label:nth-child(odd) > span { border-left: 0; }
     .seg-status label:nth-child(n + 3) > span { border-top: 1px solid var(--outline); }
-    .brand span { display: none; }
-    .toolbar { gap: 8px; }
+    .brand svg { width: 28px; height: 28px; }
+    .brand { font-size: 20px; color: var(--text); min-width: 0; }
+    #view-title { overflow: hidden; text-overflow: ellipsis; }
+    .bar { gap: 6px; }
+    .icon-btn.quick { display: grid; }
+    .search { flex: 0 0 40px; height: 40px; padding: 0; margin-left: auto; margin-right: 0; justify-content: center; background: transparent; }
+    .search input { width: 0; flex: 0; opacity: 0; padding: 0; }
+    .search:focus-within, .search.has-q { position: absolute; left: 0; right: 0; top: 4px; height: 48px; z-index: 2; padding: 0 16px; justify-content: flex-start; background: var(--surface); box-shadow: var(--shadow); }
+    .search:focus-within input, .search.has-q input { width: auto; flex: 1; opacity: 1; }
+    body, body.nav-collapsed { --side: 0px; }
+    #side { top: 0; width: min(280px, 84vw); z-index: 300; padding-top: max(12px, env(safe-area-inset-top)); transform: translateX(-102%); transition: transform .2s ease; box-shadow: var(--shadow); }
+    body.nav-open #side { transform: none; }
+    body.nav-collapsed .side-cap, body.nav-collapsed #side-projects { display: block; }
+    body.nav-collapsed .side-item .label { display: inline; }
+    body.nav-collapsed .side-item { padding: 0 12px; justify-content: flex-start; }
+    body.nav-open .scrim { display: block; position: fixed; inset: 0; z-index: 299; background: rgba(0, 0, 0, .4); }
+    .side-item { height: 46px; font-size: 15px; }
     .segmented button { padding: 0 12px; }
     .segmented .label { display: none; }
     .board { grid-template-columns: repeat(4, 85vw); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; margin: 8px -16px 0; padding-left: 16px; padding-right: 16px; scroll-padding: 16px; }
@@ -862,6 +884,32 @@
     .fab { display: grid; }
     .snack { bottom: max(88px, calc(env(safe-area-inset-bottom) + 72px)); }
     main { padding-bottom: 96px; }
+    /* Ablage am Handy: Eingabefeld unten wie im Messenger, direkt über der Tastatur (--kb) */
+    .capture {
+      position: fixed; z-index: 90; left: 0; right: 0; bottom: var(--kb, 0px); border-radius: 0; border: 0;
+      border-top: 1px solid var(--line); box-shadow: none; align-items: flex-end; gap: 4px;
+      padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    }
+    body.kb-open .capture { padding-bottom: 8px; }
+    .capture:focus-within { box-shadow: none; }
+    .capture-main { background: var(--field); border-radius: 20px; padding: 0 14px; }
+    .capture textarea { font-size: 16px; padding: 9px 0; max-height: 40vh; }
+    .capture .icon-btn { flex-shrink: 0; }
+    .capture .pending { padding-top: 8px; }
+    main[data-rendered="drops"] ~ .fab { display: none; }
+    .drop-bar { max-height: 32px; }
+    .buckets { flex-direction: column; overflow: visible; }
+    .bucket { flex: none; width: 100%; }
+    .bucket-list { max-height: none; overflow: visible; }
+    .bucket-list > :nth-child(n + 5) { display: none; }
+    .drop-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .dt-cover { flex-basis: 38%; }
+    .dt-body { padding: 8px 10px 0; }
+    .dt-body .drop-title { font-size: 13.5px; }
+    .dt-text, .dt-body > .dt-text:first-child, .dt-pin + .dt-text { font-size: 13px; }
+    .dt-foot { padding: 4px 10px 8px; }
+    .bucket-more { display: inline-flex; }
+    main[data-rendered="drops"]:has(.capture) { padding-bottom: 120px; }
     .week-nav { width: 100%; }
     .week-nav .range { flex: 1; min-width: 0; margin: 0; text-align: center; overflow: hidden; text-overflow: ellipsis; }
     .weeks .bar-val, .weeks + .chart-labels span:nth-child(even) { visibility: hidden; }
@@ -874,10 +922,12 @@
 <body>
 <header>
   <div class="bar">
+    <button class="icon-btn" data-nav-toggle title="Menü" aria-label="Menü" aria-controls="side"><span class="icon">menu</span></button>
     <div class="brand">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="var(--primary)"/><path d="M7 12.5l3.2 3.2L17 9" stroke="var(--on-primary)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span>Aufgaben</span>
+      <svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#1b2a8a"/><circle cx="31.5" cy="18.5" r="9.5" fill="#ffb238"/><circle cx="12.5" cy="12.5" r="2.2" fill="#ff7a59"/><path d="M11.5 25.5 L20 34 L38 12.5" stroke="#ffffff" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span id="view-title">Aufgaben</span>
     </div>
+    <span id="view-filter"></span>
     <label class="search">
       <span class="icon">search</span>
       <input id="q" type="search" placeholder="Suchen" autocomplete="off">
@@ -885,23 +935,30 @@
     <span class="sync" id="sync" title="Live"></span>
     <button class="run-pill" id="run-pill" title="Fokus"></button>
     <button class="new-btn" data-compose title="Neue Aufgabe (N)"><span class="icon">add</span><span>Neue Aufgabe</span></button>
-    <button class="icon-btn" data-guide="" title="Prinzipien & Anleitung (?)" aria-label="Prinzipien & Anleitung"><span class="icon">auto_stories</span></button>
-    <button class="icon-btn" data-settings="" title="Einstellungen" aria-label="Einstellungen"><span class="icon">settings</span></button>
-  </div>
-  <div class="toolbar">
-    <div class="segmented" role="group" aria-label="Ansicht">
-      <button data-view="today" title="Heute"><span class="icon">wb_sunny</span><span class="label">Heute</span></button>
-      <button data-view="plan" title="Planen"><span class="icon">view_week</span><span class="label">Planen</span></button>
-      <button data-view="list" title="Liste"><span class="icon">checklist</span><span class="label">Liste</span></button>
-      <button data-view="board" title="Board"><span class="icon">view_kanban</span><span class="label">Board</span></button>
-      <button data-view="calendar" title="Kalender"><span class="icon">calendar_month</span><span class="label">Kalender</span></button>
-      <button data-view="quests" title="Quests"><span class="icon">rocket_launch</span><span class="label">Quests</span></button>
-      <button data-view="review" title="Rückblick"><span class="icon">insights</span><span class="label">Rückblick</span></button>
-      <button data-view="drops" title="Ablage"><span class="icon">inbox</span><span class="label">Ablage</span></button>
-    </div>
-    <div class="chips" id="chips"></div>
+    <button class="icon-btn quick" id="quick-view" data-view="drops" title="Ablage" aria-label="Ablage"><span class="icon">inbox</span></button>
   </div>
 </header>
+<nav id="side" aria-label="Ansichten">
+  <div class="side-scroll">
+    <div class="side-cap">Aufgaben</div>
+    <button class="side-item" data-view="today" title="Heute"><span class="icon">wb_sunny</span><span class="label">Heute</span></button>
+    <button class="side-item" data-view="plan" title="Planen"><span class="icon">view_week</span><span class="label">Planen</span></button>
+    <button class="side-item" data-view="list" title="Liste"><span class="icon">checklist</span><span class="label">Liste</span></button>
+    <button class="side-item" data-view="board" title="Board"><span class="icon">view_kanban</span><span class="label">Board</span></button>
+    <button class="side-item" data-view="calendar" title="Kalender"><span class="icon">calendar_month</span><span class="label">Kalender</span></button>
+    <div class="side-cap">Ziele</div>
+    <button class="side-item" data-view="quests" title="Quests"><span class="icon">rocket_launch</span><span class="label">Quests</span></button>
+    <button class="side-item" data-view="review" title="Rückblick"><span class="icon">insights</span><span class="label">Rückblick</span></button>
+    <div class="side-cap">Daneben</div>
+    <button class="side-item" data-view="drops" title="Ablage"><span class="icon">inbox</span><span class="label">Ablage</span></button>
+    <div id="side-projects"></div>
+  </div>
+  <div class="side-foot">
+    <button class="side-item" data-guide="" title="Prinzipien & Anleitung (?)"><span class="icon">auto_stories</span><span class="label">Anleitung</span></button>
+    <button class="side-item" data-settings="" title="Einstellungen"><span class="icon">settings</span><span class="label">Einstellungen</span></button>
+  </div>
+</nav>
+<div class="scrim" data-nav-toggle></div>
 <main id="main"></main>
 <button class="fab" data-compose aria-label="Neue Aufgabe"><span class="icon">add</span></button>
 
@@ -936,13 +993,14 @@ const state = {
   view: "today", project: null, query: "",
   calMonth: null, calSelected: null, calMode: "month", calWeek: null, pending: 0,
   planWeek: null, reviewWeek: null, questTab: "active", focusTask: null, scroll: {},
-  drops: [], dropFilter: "", dropTag: null, dropArchive: false, dropDraft: "", dropFiles: [], dropLimit: 200,
+  drops: [], dropFilter: "", dropTag: null, dropView: "time", dropBarOpen: false, dropArchive: false, dropDraft: "", dropFiles: [], dropLimit: 200,
 };
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
+state.dropView = ["time", "cat", "tag"].includes(store.get("dropView")) ? store.get("dropView") : "time";
 
 // --- Hilfen ---------------------------------------------------------------
 
@@ -1371,8 +1429,15 @@ function planCard(t) {
 }
 
 function renderPlan(tasks) {
-  const monday = (state.planWeek ||= mondayOf(state.today));
-  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  // Ein durchgehender Streifen aus Tagen: beim Scrollen wächst er an beiden Enden weiter (onPlanScroll)
+  if (!state.planFrom) {
+    state.planFrom = addDays(mondayOf(state.today), -7);
+    state.planTo = addDays(mondayOf(state.today), 27);
+    state.planJump = narrow() ? state.today : mondayOf(state.today);
+  }
+  const monday = mondayOf(state.planJump || state.planFirst || state.today);
+  const days = [];
+  for (let d = state.planFrom; d <= state.planTo; d = addDays(d, 1)) days.push(d);
   const backlog = sortTasks(tasks.filter((t) => isOpen(t) && !t.plan_date));
   const groups = state.quests.map((q) => [q, backlog.filter((t) => t.quest_id === q.id)]).filter(([, l]) => l.length);
   const loose = backlog.filter((t) => !questById(t.quest_id));
@@ -1387,23 +1452,75 @@ function renderPlan(tasks) {
     const openList = sortTasks(list.filter(isOpen)), doneList = list.filter((t) => !isOpen(t));
     const secs = sumSecs(daySessions(day));
     const past = day < state.today;
-    return `<section class="column ${day === state.today ? "today-col" : ""} ${past ? "past" : ""}" data-drop-plan="${day}">
-      <h2><span>${WD_SHORT[weekdayIdx(day)]} <b>${parseDate(day).getDate()}</b></span>${secs ? `<small data-live-day="${day}">${fmtDur(secs)}</small>` : ""}
+    const weekStart = day === mondayOf(day);
+    return `<section class="column ${day === state.today ? "today-col" : ""} ${past ? "past" : ""} ${weekStart ? "week-start" : ""}" data-drop-plan="${day}">
+      <h2><span>${WD_SHORT[weekdayIdx(day)]} <b>${parseDate(day).getDate()}</b>${weekStart || parseDate(day).getDate() === 1 ? ` <small>${parseDate(day).toLocaleDateString("de-DE", { month: "short" })}</small>` : ""}</span>${secs ? `<small data-live-day="${day}">${fmtDur(secs)}</small>` : ""}
         <span class="count">${openList.length}</span></h2>
       ${[...openList, ...doneList].map(planCard).join("") || `<div class="empty-col">${past ? "–" : "Hierher ziehen"}</div>`}</section>`;
-  }).join("");
+  });
+  // Am Handy liegt „Nicht eingeplant“ direkt links neben heute statt am fernen Anfang des Streifens
+  const at = narrow() ? Math.max(0, days.indexOf(state.today)) : 0;
+  const strip = [...cols.slice(0, at), backlogCol, ...cols.slice(at)].join("");
 
   return `<div class="page" style="max-width:none">
-    <div class="page-head"><div><h1>Woche planen</h1>
-      <p class="sub">Zieh Aufgaben auf einen Tag – ohne feste Uhrzeit. Unerledigtes rutscht automatisch auf heute.</p>
+    <div class="page-head"><div><h1>Planen</h1>
+      <p class="sub">Zieh Aufgaben auf einen Tag – auch über Wochen hinweg. Unerledigtes rutscht automatisch auf heute.</p>
       ${hint("day", "Nach Tag planen, nicht nach Stunde: Reihenfolge statt Zeitblöcke.")}</div>
       <span class="grow"></span>
       <div class="week-nav"><button class="outlined-btn" data-week="today">Diese Woche</button>
         <button class="icon-btn" data-week="prev" aria-label="Vorherige Woche"><span class="icon">chevron_left</span></button>
-        <span class="range">${weekRange(monday)}</span>
+        <span class="range" id="plan-range">${weekRange(monday)}</span>
         <button class="icon-btn" data-week="next" aria-label="Nächste Woche"><span class="icon">chevron_right</span></button></div>
     </div>
-    <div class="plan" data-scroll="plan">${backlogCol}${cols}</div></div>`;
+    <div class="plan" data-scroll="plan">${strip}</div></div>`;
+}
+
+// Nach jedem Zeichnen: an die gewünschte Stelle springen bzw. die Stelle halten, wenn links Tage dazukamen
+function planColumn(plan, day) { return plan.querySelector(`[data-drop-plan="${day}"]`); }
+function planLeft(plan, col) { return col.getBoundingClientRect().left - plan.getBoundingClientRect().left + plan.scrollLeft; }
+function planSticky(plan) { return narrow() ? 0 : plan.querySelector(".backlog").offsetWidth + 12; }
+
+function planFirstDay(plan) {
+  const edge = plan.getBoundingClientRect().left + planSticky(plan) + 8;
+  for (const col of plan.querySelectorAll("[data-drop-plan]")) if (col.dataset.dropPlan && col.getBoundingClientRect().right > edge) return col.dataset.dropPlan;
+  return state.planFrom;
+}
+
+function afterPlanRender(main) {
+  const plan = main.querySelector(".plan");
+  if (!plan) return;
+  if (state.planJump) {
+    const col = planColumn(plan, state.planJump);
+    if (col) plan.scrollLeft = planLeft(plan, col) - planSticky(plan);
+    state.planJump = null;
+  } else if (state.planAnchor) {
+    const col = planColumn(plan, state.planAnchor.day);
+    if (col) plan.scrollLeft = state.planAnchor.scroll + planLeft(plan, col) - state.planAnchor.left;
+  }
+  state.planAnchor = null;
+  state.planFirst = planFirstDay(plan);
+  plan.addEventListener("scroll", () => onPlanScroll(plan), { passive: true });
+}
+
+function onPlanScroll(plan) {
+  const first = planFirstDay(plan);
+  if (first !== state.planFirst) {
+    state.planFirst = first;
+    const range = document.getElementById("plan-range");
+    if (range) range.textContent = weekRange(mondayOf(first));
+  }
+  if (drag.active) return; // beim Ziehen nicht neu zeichnen; der Vorrat reicht für zwei Wochen in jede Richtung
+  const reserve = plan.clientWidth * 1.5;
+  if (plan.scrollLeft < reserve) {
+    const col = planColumn(plan, state.planFrom);
+    state.planAnchor = { day: state.planFrom, left: planLeft(plan, col), scroll: plan.scrollLeft };
+    state.planFrom = addDays(state.planFrom, -14);
+    return render();
+  }
+  if (plan.scrollLeft + plan.clientWidth > plan.scrollWidth - reserve) {
+    state.planTo = addDays(state.planTo, 14);
+    render();
+  }
 }
 
 // --- Quests ---------------------------------------------------------------
@@ -1540,15 +1657,27 @@ function renderReview() {
   </div>`;
 }
 
+const VIEW_LABELS = { today: "Heute", plan: "Planen", list: "Liste", board: "Board", calendar: "Kalender", quests: "Quests", review: "Rückblick", drops: "Ablage" };
+const PROJECT_VIEWS = ["today", "plan", "list", "board", "calendar"]; // nur dort filtert ein Projekt
+
 function renderChips() {
   const projects = allProjects();
   projectColors = Object.fromEntries(projects.map((p, i) => [p, HUES[i % HUES.length]]));
   document.getElementById("project-list").innerHTML = projects.map((p) => `<option value="${esc(p)}">`).join("");
   if (state.project && !projects.includes(state.project)) state.project = null;
-  const chip = (value, label, dot) => `<button class="chip" data-project="${esc(value)}" aria-pressed="${(state.project || "") === value}">
-    ${dot ? `<span class="dot" style="background:${dot}"></span>` : ""}${esc(label)}</button>`;
-  document.getElementById("chips").innerHTML = projects.length && !["quests", "review", "drops"].includes(state.view)
-    ? chip("", "Alle") + projects.map((p) => chip(p, p, projectColor(p))).join("") : "";
+  const item = (value, label, dot) => `<button class="side-item" data-project="${esc(value)}" aria-pressed="${Boolean(value) && state.project === value}" title="${esc(label)}">
+    ${dot ? `<span class="dot" style="background:${dot}"></span>` : `<span class="icon">folder</span>`}<span class="label">${esc(label)}</span></button>`;
+  document.getElementById("side-projects").innerHTML = projects.length
+    ? `<div class="side-cap">Projekte</div>` + item("", "Alle Projekte") + projects.map((p) => item(p, p, projectColor(p))).join("") : "";
+  // Kopfzeile: wo man ist, welcher Projektfilter gilt, und ein Tipp zur Ablage bzw. zurück zu Heute
+  document.getElementById("view-title").textContent = VIEW_LABELS[state.view] || "Aufgaben";
+  document.getElementById("view-filter").innerHTML = state.project && PROJECT_VIEWS.includes(state.view)
+    ? `<button class="chip" data-project="" aria-pressed="true" title="Projektfilter aufheben"><span class="dot" style="background:${projectColor(state.project)}"></span>${esc(state.project)}<span class="icon" style="font-size:16px">close</span></button>` : "";
+  const quick = document.getElementById("quick-view"), toDrops = state.view !== "drops";
+  quick.dataset.view = toDrops ? "drops" : "today";
+  quick.title = toDrops ? "Ablage" : "Heute";
+  quick.setAttribute("aria-label", quick.title);
+  quick.firstElementChild.textContent = toDrops ? "inbox" : "wb_sunny";
 }
 
 const RENDERERS = {
@@ -1577,7 +1706,7 @@ function restoreScroll(main) {
 
 function render() {
   if (drag.active) { drag.renderPending = true; return; }
-  for (const b of document.querySelectorAll(".toolbar [data-view]")) b.setAttribute("aria-pressed", b.dataset.view === state.view);
+  for (const b of document.querySelectorAll("#side [data-view]")) b.setAttribute("aria-pressed", b.dataset.view === state.view);
   renderChips();
   updatePill();
   if (!state.today) return;
@@ -1590,6 +1719,7 @@ function render() {
   main.innerHTML = RENDERERS[state.view](tasks);
   main.dataset.rendered = state.view;
   restoreScroll(main);
+  if (state.view === "plan") afterPlanRender(main);
   const field = document.getElementById("drop-text");
   if (field) {
     field.value = state.dropDraft;
@@ -2367,7 +2497,19 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function growCapture(el) {
   el.style.height = "auto";
-  el.style.height = Math.min(el.scrollHeight, 240) + "px";
+  el.style.height = Math.min(el.scrollHeight, parseFloat(getComputedStyle(el).maxHeight) || 240) + "px";
+}
+
+// Wo die Tastatur das Layout nicht selbst verkleinert (iOS), das Eingabefeld der Ablage über sie heben
+if (window.visualViewport) {
+  const liftCapture = () => {
+    const vv = window.visualViewport;
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty("--kb", kb + "px");
+    document.body.classList.toggle("kb-open", kb > 80);
+  };
+  visualViewport.addEventListener("resize", liftCapture);
+  visualViewport.addEventListener("scroll", liftCapture);
 }
 
 function dropDay(iso) {
@@ -2390,41 +2532,23 @@ const fileIcon = (f) => (f.kind === "image" ? "image" : f.kind === "pdf" ? "pict
 const fileChip = (f) => `<a class="file-chip" href="/files/${f.id}" target="_blank" rel="noopener" title="${esc(f.name)}">
   <span class="icon">${fileIcon(f)}</span><span class="nm">${esc(f.name)}</span><span class="sz">${fmtSize(f.size)}</span></a>`;
 
-// PDFs mit gerenderter erster Seite als Karte, sonst als Chip
-const docCard = (f) => f.kind === "pdf" && f.width
-  ? `<a class="doc-card" href="/files/${f.id}" target="_blank" rel="noopener" title="${esc(f.name)}"><img src="/files/${f.id}/thumb" alt="" loading="lazy">
-      <span class="file-chip"><span class="icon">picture_as_pdf</span><span class="nm">${esc(f.name)}</span><span class="sz">${fmtSize(f.size)}</span></span></a>`
-  : fileChip(f);
-
-function dropAttachments(d) {
-  const images = d.files.filter((f) => f.kind === "image"), others = d.files.filter((f) => f.kind !== "image");
-  return (images.length ? `<div class="drop-images ${images.length === 1 ? "single" : ""}">${images.map((f) =>
-    `<a href="/files/${f.id}" target="_blank" rel="noopener"><img src="/files/${f.id}/thumb" alt="${esc(f.name)}" loading="lazy"
-      ${f.width ? `width="${f.width}" height="${f.height}"` : ""}></a>`).join("")}</div>` : "") +
-    (others.length ? `<div class="drop-files">${others.map(docCard).join("")}</div>` : "");
-}
-
-function linkCard(d) {
-  const l = d.link;
-  return `<a class="link-card" href="${esc(l.url)}" target="_blank" rel="noopener">
-    ${l.image ? `<img src="/drops/${d.id}/link.jpg?v=${encodeURIComponent(d.link_at)}" alt="" loading="lazy">` : ""}
-    <span class="lc"><span class="lc-site"><span class="icon">link</span>${esc(l.site || hostOf(l.url))}</span>
-      ${l.title ? `<span class="lc-title">${esc(l.title)}</span>` : ""}${l.description ? `<span class="lc-desc">${esc(l.description)}</span>` : ""}</span></a>`;
-}
-
-function dropItem(d) {
-  const url = !d.link && firstUrl(d.text);
-  const onlyLink = d.link && d.text.trim() === d.link.url; // der nackte Link steht schon in der Karte
-  return `<div class="drop" data-drop="${d.id}" role="button" tabindex="0">
-    ${d.title ? `<div class="drop-title">${esc(d.title)}</div>` : ""}
-    ${dropAttachments(d)}
-    ${d.text && !onlyLink ? `<div class="drop-text">${linkify(d.text)}</div>` : ""}
-    ${d.link ? linkCard(d) : ""}
-    <div class="meta">${d.pinned ? `<span class="tag" title="Angeheftet"><span class="icon fill">push_pin</span></span>` : ""}${catChip(d)}
-      ${d.suggestion ? `<span class="tag suggest" title="Vorschlag der KI für eine neue Kategorie"><span class="icon">auto_awesome</span>${esc(d.suggestion)}?</span>` : ""}
-      ${url ? `<span class="tag"><span class="icon">link</span>${esc(hostOf(url))}</span>` : ""}
-      ${d.tags.map((t) => `<button class="tag" data-drop-tag="${esc(t)}">#${esc(t)}</button>`).join("")}
-      <span class="when">${hhmm(Date.parse(d.created_at))}</span></div>
+// Kachel fürs Raster: oben ein Bild, wenn es eins gibt (Foto, PDF-Seite, Linkvorschau), darunter Text und Einordnung
+function dropTile(d) {
+  const onlyLink = d.link && d.text.trim() === d.link.url;
+  const pic = d.files.find((f) => f.kind === "image") || d.files.find((f) => f.kind === "pdf" && f.width);
+  const cover = pic ? `/files/${pic.id}/thumb` : d.link?.image ? `/drops/${d.id}/link.jpg?v=${encodeURIComponent(d.link_at)}` : "";
+  const title = d.title || d.link?.title || "";
+  const text = onlyLink ? d.link.description || "" : d.text;
+  const url = d.link?.url || firstUrl(d.text);
+  const docs = d.files.filter((f) => f !== pic);
+  return `<div class="drop dt ${cover ? "has-cover" : ""}" data-drop="${d.id}" role="button" tabindex="0">
+    ${cover ? `<div class="dt-cover"><img src="${cover}" alt="" loading="lazy">${d.files.length > 1 ? `<span class="dt-count"><span class="icon">attach_file</span>${d.files.length}</span>` : ""}</div>` : ""}
+    <div class="dt-body">${d.pinned ? `<span class="icon fill dt-pin" title="Angeheftet">push_pin</span>` : ""}
+      ${title ? `<div class="drop-title">${esc(title)}</div>` : ""}
+      ${text ? `<div class="dt-text">${cover || title ? esc(text) : linkify(text)}</div>` : ""}
+      ${!cover && docs.length ? `<div class="dt-docs">${docs.slice(0, 2).map((f) => `<span class="tag"><span class="icon">${f.kind === "pdf" ? "picture_as_pdf" : "description"}</span>${esc(f.name)}</span>`).join("")}</div>` : ""}</div>
+    <div class="dt-foot">${url ? `<a class="dt-link" href="${esc(url)}" target="_blank" rel="noopener"><span class="icon">link</span>${esc(hostOf(url))}</a>` : ""}
+      <div class="meta">${catChip(d)}${d.tags.slice(0, 2).map((t) => `<button class="tag" data-drop-tag="${esc(t)}">#${esc(t)}</button>`).join("")}${d.tags.length > 2 ? `<span class="tag">+${d.tags.length - 2}</span>` : ""}</div></div>
   </div>`;
 }
 
@@ -2450,11 +2574,13 @@ function dropNotices() {
 
 function renderDrops() {
   const q = state.query.trim().toLowerCase();
-  const f = state.dropFilter;
-  const pool = state.drops.filter((d) => d.archived === state.dropArchive && (!state.dropTag || d.tags.includes(state.dropTag)) &&
+  const view = state.dropArchive ? "time" : state.dropView;
+  const f = view === "tag" ? "" : state.dropFilter; // in der Tag-Ansicht filtert die Tag-Leiste
+  const base = state.drops.filter((d) => d.archived === state.dropArchive &&
     (!q || d.text.toLowerCase().includes(q) || (d.title || "").toLowerCase().includes(q) || (d.category || "").toLowerCase().includes(q) ||
       d.tags.some((t) => t.toLowerCase().includes(q)) || d.files.some((x) => x.name.toLowerCase().includes(q)) ||
       `${d.link?.title || ""} ${d.link?.description || ""}`.toLowerCase().includes(q)));
+  const pool = base.filter((d) => !state.dropTag || d.tags.includes(state.dropTag));
   const hasImage = (d) => d.files.some((x) => x.kind === "image"), hasDoc = (d) => d.files.some((x) => x.kind !== "image");
   const passes = (d) => !f || (f === "unsorted" ? !d.category : f === "pinned" ? d.pinned : f === "images" ? hasImage(d) : f === "docs" ? hasDoc(d)
     : f.startsWith("cat:") ? d.category === f.slice(4) : f.startsWith("suggest:") ? d.suggestion === f.slice(8) : true);
@@ -2464,7 +2590,12 @@ function renderDrops() {
   const chip = (key, label, n, dot) => `<button class="chip" data-drop-filter="${esc(key)}" aria-pressed="${f === key}">
     ${dot ? `<span class="dot" style="background:${dot}"></span>` : ""}${esc(label)} <span class="n">${n}</span></button>`;
   const pinnedN = count((d) => d.pinned), unsortedN = count((d) => !d.category), imagesN = count(hasImage), docsN = count(hasDoc);
-  const chips = [
+  // Tag-Ansicht: statt der Kategorien eine Leiste mit allen Tags, die häufigsten zuerst
+  const tagCounts = new Map();
+  for (const d of base) for (const t of d.tags) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+  const tagChip = (t, label, n) => `<button class="chip" data-drop-tag="${esc(t)}" aria-pressed="${(state.dropTag || "") === t}">${esc(label)} <span class="n">${n}</span></button>`;
+  const chips = view === "tag" ? [tagChip("", "Alle", base.length),
+    ...[...tagCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => tagChip(t, "#" + t, n))].join("") : [
     chip("", "Alle", pool.length),
     pinnedN ? chip("pinned", "Angeheftet", pinnedN) : "",
     imagesN ? chip("images", "Fotos", imagesN) : "",
@@ -2475,40 +2606,66 @@ function renderDrops() {
     state.dropTag ? `<button class="chip" data-drop-tag="" aria-pressed="true">#${esc(state.dropTag)}<span class="icon" style="font-size:16px">close</span></button>` : "",
   ].join("");
 
+  // Buckets: je Kategorie oder je Tag ein Stapel, neueste zuerst; ein Drop mit mehreren Tags steht in mehreren
+  // Ein gewählter Tag zeigt in der Tag-Ansicht seine Drops als Liste statt als Spalten
+  let buckets = "";
+  if (view !== "time" && list.length && !(view === "tag" && state.dropTag)) {
+    const groups = new Map();
+    const put = (key, d) => (groups.get(key) || groups.set(key, []).get(key)).push(d);
+    if (view === "cat") {
+      for (const c of dropCats()) groups.set(c, []);
+      for (const d of list) put(d.category || "", d);
+    } else {
+      for (const d of list) d.tags.length ? d.tags.forEach((t) => put(t, d)) : put("", d);
+    }
+    let entries = [...groups].filter(([, items]) => items.length);
+    if (view === "tag") entries.sort((a, b) => !a[0] - !b[0] || b[1].length - a[1].length || a[0].localeCompare(b[0]));
+    else entries.sort((a, b) => !a[0] - !b[0]);
+    buckets = `<div class="buckets" data-scroll="buckets">${entries.map(([key, items]) => {
+      const label = key ? (view === "tag" ? "#" + key : key) : view === "tag" ? "Ohne Tag" : "Unsortiert";
+      const all = view === "tag" ? (key ? `data-drop-all-tag="${esc(key)}"` : "") : `data-drop-all-cat="${esc(key ? "cat:" + key : "unsorted")}"`;
+      return `<section class="bucket"><h2>${view === "cat" && key ? `<span class="dot" style="background:${catColor(key)}"></span>` : ""}${esc(label)}<span class="count">${items.length}</span></h2>
+        <div class="bucket-list drop-grid">${items.slice(0, 60).map(dropTile).join("")}</div>
+        ${items.length > 4 && all ? `<button class="btn text bucket-more" ${all}>Alle ${items.length} anzeigen</button>` : ""}</section>`;
+    }).join("")}</div>`;
+  }
+
   // Angeheftete oben, der Rest nach Tagen wie im Chatverlauf – neueste zuerst
   const pinned = f ? [] : list.filter((d) => d.pinned);
   const rest = list.filter((d) => !pinned.includes(d)).slice(0, state.dropLimit);
   const days = new Map();
   for (const d of rest) { const day = localDay(d.created_at); days.has(day) ? days.get(day).push(d) : days.set(day, [d]); }
   const section = (title, items) => `<section class="group"><h2>${title}<span class="count">${items.length}</span></h2>
-    <div class="panel">${items.map(dropItem).join("")}</div></section>`;
+    <div class="drop-grid">${items.map(dropTile).join("")}</div></section>`;
   let body = (pinned.length ? section("Angeheftet", pinned) : "") + [...days].map(([day, items]) => section(dropDay(day), items)).join("");
   if (list.length - pinned.length > rest.length) body += `<div style="text-align:center;margin-top:16px"><button class="btn outlined" data-drop-more>Ältere anzeigen</button></div>`;
   if (!list.length) {
     const empty = !state.drops.some((d) => d.archived === state.dropArchive);
     body = `<div class="empty"><span class="icon">${empty ? "inbox" : "search_off"}</span>
       <h3>${empty ? (state.dropArchive ? "Archiv ist leer" : "Deine Ablage ist leer") : "Nichts gefunden"}</h3>
-      <p>${empty ? (state.dropArchive ? "Archivierte Drops erscheinen hier." : "Schreib oben etwas rein, teil einen Link aus einer anderen App oder importier deine Signal-Notizen.") : "Kein Drop passt zu deinem Filter."}</p></div>`;
+      <p>${empty ? (state.dropArchive ? "Archivierte Drops erscheinen hier." : "Schreib oben etwas rein oder teil einen Link aus einer anderen App.") : "Kein Drop passt zu deinem Filter."}</p></div>`;
   }
 
-  return `<div class="wrap">
+  return `<div class="wrap" style="max-width:1180px">
     <div class="page-head"><div><h1>${state.dropArchive ? "Archiv" : "Ablage"}</h1>
       <p class="sub">${state.dropArchive ? "Erledigtes und Aussortiertes – durchsuchbar, aber aus dem Weg." : "Alles, was du dir merken willst – automatisch einsortiert."}</p></div>
       <span class="grow"></span>
       <button class="btn text" data-drop-cats><span class="icon">sell</span>Kategorien</button>
-      <button class="btn text" data-drop-import><span class="icon">upload</span>Importieren</button>
       <button class="btn text" data-drop-archive-view><span class="icon">${state.dropArchive ? "arrow_back" : "archive"}</span>${state.dropArchive ? "Zur Ablage" : "Archiv"}</button></div>
     ${state.dropArchive ? "" : `<form class="capture" id="drop-form" autocomplete="off">
       <label class="icon-btn" title="Foto oder Datei anhängen" aria-label="Foto oder Datei anhängen"><span class="icon">attach_file</span>
         <input type="file" id="drop-files" multiple hidden></label>
       <div class="capture-main"><div class="pending">${pendingFiles()}</div>
-        <textarea id="drop-text" name="text" rows="1" maxlength="20000" placeholder="Notiz an mich – oder Foto, PDF, Link …" aria-label="Neuer Drop"></textarea></div>
+        <textarea id="drop-text" name="text" rows="1" maxlength="20000" placeholder="Notiz an mich …" aria-label="Neuer Drop"></textarea></div>
       <button class="icon-btn send" type="submit" title="Ablegen (Enter)" aria-label="Ablegen" ${state.dropSending ? "disabled" : ""}>
         ${state.dropSending ? `<span class="spinner"></span>` : `<span class="icon">send</span>`}</button></form>`}
     ${state.dropArchive ? "" : dropNotices()}
-    <div class="drop-bar">${chips}</div>
-    ${body}
-  </div>`;
+    <div class="drop-tools">${state.dropArchive ? "" : `<div class="segmented" role="group" aria-label="Ansicht">${[["time", "schedule", "Chronologisch"], ["cat", "view_kanban", "Kategorien"], ["tag", "sell", "Tags"]]
+      .map(([key, icon, label]) => `<button data-drop-view="${key}" aria-pressed="${view === key}" title="${label}"><span class="icon">${icon}</span><span class="label">${label}</span></button>`).join("")}</div>`}
+      <button class="btn text" data-drop-bar aria-expanded="${state.dropBarOpen}" title="Alle Filter zeigen"><span class="icon">tune</span>${view === "tag" ? "Tags" : "Filter"}<span class="icon">${state.dropBarOpen ? "expand_less" : "expand_more"}</span></button></div>
+    <div class="drop-bar ${state.dropBarOpen ? "open" : ""}">${chips}</div>
+    ${buckets ? "" : body}
+  </div>${buckets}`;
 }
 
 // Ausgewählte Dateien warten mit Vorschau im Eingabefeld, bis abgelegt wird
@@ -2539,7 +2696,7 @@ async function postForm(url, form) {
 }
 
 /** Ein Drop als Formular (Text + Dateien); viele oder große Dateien gehen in Portionen hinterher. */
-async function uploadDrop(text, files, source = "app", createdAt = null) {
+async function uploadDrop(text, files, source = "app") {
   const portions = [];
   for (const f of files) {
     const last = portions.at(-1);
@@ -2549,7 +2706,6 @@ async function uploadDrop(text, files, source = "app", createdAt = null) {
   const first = new FormData();
   first.append("text", text);
   first.append("source", source);
-  if (createdAt) first.append("created_at", createdAt);
   for (const f of portions.shift() || []) first.append("files", f, f.name);
   let drop = await postForm("/api/drops", first);
   for (const portion of portions) {
@@ -2573,6 +2729,7 @@ async function submitDrop(form) {
     state.dropFiles = [];
     if (!dropById(d.id)) state.drops.push(d);
     snackbar("Abgelegt", () => removeDrop(d.id));
+    window.scrollTo({ top: 0, behavior: "smooth" });
   } catch (err) {
     snackbar("Nicht abgelegt: " + err.message);
   } finally {
@@ -2748,6 +2905,23 @@ async function dropToTask(id) {
   }
 }
 
+async function saveDropHints(form) {
+  try {
+    const res = await mutate("POST", "/api/drops/hints", { text: form.text.value }, "Hinweise gespeichert");
+    state.settings.drop_hints = res.hints;
+  } catch {}
+}
+
+async function resortAllDrops() {
+  const form = document.getElementById("drop-hints");
+  try {
+    if (form && form.text.value.trim() !== (state.settings.drop_hints || "")) await saveDropHints(form);
+    const res = await mutate("POST", "/api/drops/resort", {}, null);
+    document.getElementById("dlg").close();
+    snackbar(`${plural(res.count, "Drop wird", "Drops werden")} neu einsortiert`);
+  } catch {}
+}
+
 async function categoryAction(action, name, newName, message) {
   try {
     const res = await mutate("POST", `/api/drop-categories/${action}`, { name, new_name: newName }, message);
@@ -2772,149 +2946,15 @@ function openDropCats() {
       <button type="button" class="icon-btn" data-cat-delete="${esc(c)}" title="Löschen" aria-label="${esc(c)} löschen"><span class="icon">close</span></button></div>`).join("")}</div>
     <form class="cat-add" id="cat-add" autocomplete="off"><input name="name" maxlength="40" required placeholder="Neue Kategorie">
       <button type="submit" class="btn outlined"><span class="icon">add</span>Hinzufügen</button></form>
+    <form id="drop-hints" autocomplete="off" style="margin-top:20px"><h4 style="margin:0">Hinweise fürs Einsortieren</h4>
+      <p class="muted" style="margin-top:4px">Die KI liest das bei jedem Drop mit: was du ablegst, welche Themen dir wichtig sind, was wohin gehört und wie getaggt werden soll.</p>
+      <textarea class="notes-input hints-input" name="text" maxlength="4000" placeholder="z. B. Bücher, Artikel und Journale zu psychedelischen Erfahrungen bekommen den Tag „psychedelika“. Paper und Fotos von Research-Postern sind „Später lesen“.">${esc(state.settings.drop_hints || "")}</textarea>
+      <div class="set-row"><button type="button" class="btn text" data-drop-resort-all title="Verwirft Kategorien und Tags aller Drops und sortiert neu"><span class="icon">restart_alt</span>Alle neu einsortieren</button>
+        <button type="submit" class="btn outlined">Hinweise speichern</button></div></form>
     <div class="dlg-actions"><span class="spacer"></span><button type="button" class="btn filled" data-close>Fertig</button></div>
   </div>`;
   const dlg = document.getElementById("dlg");
   if (!dlg.open) dlg.showModal();
-}
-
-// Import: eingefügter Text oder ein Signal-Export-Ordner (chat.md + media/). Die Vorschau zeigt jeden
-// erkannten Drop mit Häkchen; Drops mit Anhängen werden einzeln samt Dateien aus dem Ordner hochgeladen.
-let importFiles = new Map(); // Pfad relativ zur chat.md → Datei
-let importParts = null;
-
-function openDropImport() {
-  importFiles = new Map();
-  importParts = null;
-  const body = document.getElementById("dlg-body");
-  body.innerHTML = `<form class="dlg" id="drop-import" autocomplete="off">
-    <div class="dlg-head"><h3>Notizen importieren</h3>
-      <button type="button" class="icon-btn" data-close aria-label="Schließen"><span class="icon">close</span></button></div>
-    <p class="muted" style="margin-top:8px"><b>Signal:</b> den mit sigexport erstellten Ordner wählen – Texte, Fotos und PDFs kommen mit.
-      <b>Oder Text einfügen:</b> Zeilen, die mit Datum und Uhrzeit beginnen, werden zu einzelnen Drops mit diesem Datum; sonst trennt eine Leerzeile.
-      Vor dem Import kannst du einzelne Drops abwählen.</p>
-    <div class="set-row" style="justify-content:flex-start"><label class="btn outlined"><span class="icon">folder</span>Export-Ordner wählen
-      <input type="file" id="import-folder" webkitdirectory multiple hidden></label><span class="muted" id="import-folder-info"></span></div>
-    <textarea class="notes-input import-input" name="text" placeholder="[2026-03-12 14:03] Ich: Buchtipp von Lisa: Die Mitternachtsbibliothek&#10;[2026-03-14 09:12] Ich: https://…"></textarea>
-    <div id="import-preview"></div>
-    <div class="form-error" id="form-error" hidden></div>
-    <div class="dlg-actions"><span class="spacer"></span>
-      <button type="button" class="btn text" data-close>Abbrechen</button>
-      <button type="submit" class="btn filled" id="import-submit">Vorschau</button></div>
-  </form>`;
-  const form = body.querySelector("form");
-  // Geänderter Text braucht eine neue Vorschau
-  form.text.addEventListener("input", () => {
-    importParts = null;
-    document.getElementById("import-preview").innerHTML = "";
-    document.getElementById("import-submit").textContent = "Vorschau";
-    document.getElementById("import-submit").disabled = false;
-  });
-  const dlg = document.getElementById("dlg");
-  if (!dlg.open) dlg.showModal();
-}
-
-function importError(message) {
-  const err = document.getElementById("form-error");
-  err.textContent = message;
-  err.hidden = !message;
-}
-
-async function pickImportFolder(input) {
-  const all = [...input.files];
-  const chat = all.find((f) => f.name === "chat.md");
-  if (!chat) return importError("Im Ordner liegt keine chat.md – ist das ein Export von sigexport?");
-  const base = chat.webkitRelativePath.slice(0, -"chat.md".length);
-  importFiles = new Map(all.filter((f) => f.webkitRelativePath.startsWith(base) && f !== chat).map((f) => [f.webkitRelativePath.slice(base.length), f]));
-  const form = input.closest("form");
-  form.text.value = await chat.text();
-  document.getElementById("import-folder-info").textContent = `${chat.webkitRelativePath.split("/")[0]} · ${plural(importFiles.size, "Datei", "Dateien")}`;
-  importParts = null;
-  submitImport(form);
-}
-
-const attIcon = (name) => (/\.pdf$/i.test(name) ? "picture_as_pdf" : /\.(jpe?g|png|gif|webp|heic)$/i.test(name) ? "image" : "description");
-
-function renderImportPreview(res) {
-  importParts = res.drops;
-  const attachments = res.drops.flatMap((d) => d.attachments || []);
-  const missing = attachments.filter((a) => !importFiles.has(a.path)).length;
-  const present = res.drops.filter((d) => d.existing?.complete).length, partial = res.drops.filter((d) => d.existing && !d.existing.complete).length;
-  const rows = res.drops.map((d, i) => `<label class="imp-row"><input type="checkbox" data-import-idx="${i}" ${d.existing?.complete ? "" : "checked"}>
-    <span class="imp-main">${d.existing ? `<span class="tag ${d.existing.complete ? "" : "suggest"}">${d.existing.complete ? "schon da" : "unvollständig – wird ersetzt"}</span>` : ""}
-      ${d.text ? `<span class="imp-text">${linkify(d.text)}</span>` : ""}
-      ${d.attachments ? `<span class="imp-att">${d.attachments.map((a) => `<span class="tag ${importFiles.has(a.path) ? "" : "missing"}"
-        title="${importFiles.has(a.path) ? "" : "Nicht im gewählten Ordner"}"><span class="icon">${attIcon(a.name)}</span>${esc(a.name)}</span>`).join("")}</span>` : ""}
-      ${d.created_at ? `<span class="when">${esc(stamp(d.created_at))}</span>` : ""}</span></label>`).join("");
-  document.getElementById("import-preview").innerHTML = `<div class="import-preview">
-    <div class="set-row"><p><b>${plural(res.count, "Drop", "Drops")}</b> erkannt${res.dated ? `, ${res.dated} mit Datum` : ""}${attachments.length ? `, ${plural(attachments.length, "Anhang", "Anhänge")}` : ""}${missing
-      ? ` – ${missing} nicht im Ordner, die kommen nur als Hinweis mit` : ""}.${present ? ` ${present} schon da und abgewählt.` : ""}${partial ? ` ${partial} unvollständig, die werden ersetzt.` : ""}</p>
-      <button type="button" class="link-btn" data-import-all>Alle an/aus</button></div>
-    <div class="panel imp-list">${rows}</div></div>`;
-  updateImportButton();
-}
-
-const selectedImports = () => [...document.querySelectorAll("[data-import-idx]:checked")].map((x) => importParts[Number(x.dataset.importIdx)]);
-
-function updateImportButton() {
-  const n = selectedImports().length;
-  const btn = document.getElementById("import-submit");
-  btn.textContent = `${plural(n, "Drop", "Drops")} importieren`;
-  btn.disabled = !n;
-}
-
-async function submitImport(form) {
-  if (importParts) return runImport(form);
-  const btn = document.getElementById("import-submit");
-  importError("");
-  btn.disabled = true;
-  try {
-    renderImportPreview(await call("POST", "/api/drops/import", { text: form.text.value, preview: true }));
-  } catch (e) {
-    importError(e.message);
-    btn.disabled = false;
-  }
-}
-
-async function runImport(form) {
-  const chosen = selectedImports();
-  const plain = chosen.filter((d) => !d.attachments), withFiles = chosen.filter((d) => d.attachments);
-  const btn = document.getElementById("import-submit");
-  const progress = (text) => { btn.innerHTML = `<span class="spinner"></span>${esc(text)}`; };
-  for (const b of form.querySelectorAll("button, input")) b.disabled = true;
-  importError("");
-  let done = 0;
-  const failed = [];
-  try {
-    for (let i = 0; i < plain.length; i += 500) {
-      progress(`Texte ${i + 1}–${Math.min(i + 500, plain.length)} …`);
-      const res = await call("POST", "/api/drops/import", { drops: plain.slice(i, i + 500).map(({ text, created_at }) => ({ text, created_at })) });
-      done += res.count;
-    }
-  } catch (e) {
-    for (const b of form.querySelectorAll("button, input")) b.disabled = false;
-    btn.textContent = "Erneut versuchen";
-    return importError(`Nach ${plural(done, "Drop", "Drops")} abgebrochen: ${e.message}`);
-  }
-  for (const [i, d] of withFiles.entries()) {
-    progress(`Anhänge ${i + 1}/${withFiles.length} …`);
-    const files = d.attachments.filter((a) => importFiles.has(a.path)).map((a) => new File([importFiles.get(a.path)], a.name, { type: importFiles.get(a.path).type }));
-    const missing = d.attachments.filter((a) => !importFiles.has(a.path)).map((a) => a.name);
-    const text = [d.text, missing.length ? `(Anhang fehlt: ${missing.join(", ")})` : ""].filter(Boolean).join("\n");
-    try {
-      if (d.existing && !d.existing.complete) await call("DELETE", `/api/drops/${d.existing.id}`);
-      await uploadDrop(text, files, "import", d.created_at);
-      done++;
-    } catch (e) {
-      failed.push(`${d.attachments[0].name}: ${e.message}`);
-    }
-  }
-  document.getElementById("dlg").close();
-  state.dropFilter = "";
-  state.dropArchive = false;
-  setView("drops");
-  snackbar(`${plural(done, "Drop", "Drops")} importiert${failed.length ? `, ${failed.length} fehlgeschlagen` : dropSorting().ready ? " – werden einsortiert" : ""}`);
-  if (failed.length) console.warn("Import fehlgeschlagen:", failed);
 }
 
 async function dropToken(action) {
@@ -2952,8 +2992,6 @@ function dropSettingsSection() {
 
 document.addEventListener("change", (e) => {
   if (e.target.id === "drop-files") { attachFiles(e.target.files); e.target.value = ""; }
-  if (e.target.id === "import-folder") pickImportFolder(e.target);
-  if (e.target.dataset?.importIdx !== undefined) updateImportButton();
 });
 // Screenshot aus der Zwischenablage (Strg+V) oder Dateien aufs Eingabefeld ziehen
 document.addEventListener("paste", (e) => {
@@ -2970,6 +3008,9 @@ for (const type of ["dragover", "dragleave", "drop"]) {
     if (type === "drop") attachFiles(e.dataTransfer.files);
   });
 }
+document.addEventListener("pointerdown", (e) => {
+  if (e.target.closest("#drop-form .send") && document.activeElement?.id === "drop-text") e.preventDefault();
+});
 document.addEventListener("input", (e) => {
   if (e.target.id !== "drop-text") return;
   state.dropDraft = e.target.value;
@@ -3253,10 +3294,13 @@ function startDrag(x, y) {
   drag.el.classList.add("drag-source");
   document.body.classList.add("dragging");
   navigator.vibrate?.(12);
+  clearInterval(drag.tick);
+  drag.tick = setInterval(() => { if (drag.active) moveDrag(drag.x, drag.y); }, 40);
   moveDrag(x, y);
 }
 
 function moveDrag(x, y) {
+  drag.x = x; drag.y = y;
   drag.ghost.style.transform = `translate(${x - drag.dx}px, ${y - drag.dy}px) rotate(2deg)`;
   const target = dropTargetAt(x, y);
   if (target !== drag.target) {
@@ -3264,10 +3308,23 @@ function moveDrag(x, y) {
     target?.classList.add("drop-target");
     drag.target = target;
   }
-  // Am Rand mitscrollen (Board auf dem Handy horizontal, Seite vertikal)
+  edgeScroll();
+}
+
+// Am Rand mitscrollen: Board und Plan horizontal, die Seite vertikal. Läuft beim Ziehen als Takt weiter.
+function edgeScroll() {
+  if (!drag.active) return;
+  const { x, y } = drag;
   const board = document.querySelector(".board");
   if (board && board.scrollWidth > board.clientWidth) {
     if (x < 40) board.scrollLeft -= 14; else if (x > innerWidth - 40) board.scrollLeft += 14;
+  }
+  const plan = document.querySelector(".plan");
+  if (plan) {
+    const rect = plan.getBoundingClientRect(), left = rect.left + planSticky(plan);
+    // links nur zwischen „Nicht eingeplant“ und dem ersten Tag, damit man Aufgaben weiter dorthin zurücklegen kann
+    if (x > rect.right - 70) plan.scrollLeft += 18;
+    else if (narrow() ? x < 40 : x >= left - 6 && x < left + 64) plan.scrollLeft -= 18;
   }
   if (y < 80) scrollBy(0, -14); else if (y > innerHeight - 60) scrollBy(0, 14);
 }
@@ -3291,6 +3348,7 @@ function finishDrag() {
 
 function resetDrag() {
   clearTimeout(drag.timer);
+  clearInterval(drag.tick);
   drag.ghost?.remove();
   drag.el?.classList.remove("drag-source");
   drag.target?.classList.remove("drop-target");
@@ -3519,7 +3577,17 @@ function openFromHash() {
 
 // --- Interaktion ----------------------------------------------------------
 
+// Seitenleiste: am Desktop ein- und ausklappen (gemerkt), am Handy als Schublade über der Seite
+const narrow = () => matchMedia("(max-width: 760px)").matches;
+function toggleNav() {
+  if (narrow()) return document.body.classList.toggle("nav-open");
+  store.set("todo.nav", document.body.classList.toggle("nav-collapsed") ? "collapsed" : "open");
+}
+function closeNav() { document.body.classList.remove("nav-open"); }
+if (store.get("todo.nav") === "collapsed") document.body.classList.add("nav-collapsed");
+
 function setView(view) {
+  closeNav();
   state.view = VIEWS.includes(view) ? view : "today";
   store.set("todo.view", state.view);
   if (location.hash.slice(1) !== state.view) history.replaceState(null, "", "#" + state.view);
@@ -3529,14 +3597,8 @@ function setView(view) {
 document.addEventListener("click", (e) => {
   if (drag.suppressClick) { e.preventDefault(); return; }
   if (e.target.closest(".drop a[href]")) return; // Links in Drops öffnen statt den Drop
-  if (e.target.closest("[data-import-all]")) {
-    const boxes = [...document.querySelectorAll("[data-import-idx]")];
-    const on = !boxes.every((b) => b.checked);
-    for (const b of boxes) b.checked = on;
-    return updateImportButton();
-  }
-  const el = e.target.closest(`[data-unattach], [data-file-delete], [data-drop], [data-drop-filter], [data-drop-tag], [data-drop-more], [data-drop-archive-view],
-    [data-drop-cats], [data-drop-import], [data-drop-resort], [data-cat-accept], [data-cat-reject], [data-cat-delete],
+  const el = e.target.closest(`[data-unattach], [data-file-delete], [data-drop], [data-drop-filter], [data-drop-tag], [data-drop-view], [data-drop-bar], [data-nav-toggle], [data-drop-all-cat], [data-drop-all-tag], [data-drop-resort-all], [data-drop-more], [data-drop-archive-view],
+    [data-drop-cats], [data-drop-resort], [data-cat-accept], [data-cat-reject], [data-cat-delete],
     [data-drop-pin], [data-drop-task], [data-drop-archive], [data-drop-delete], [data-drop-token], [data-copy],
     [data-toggle], [data-view], [data-project], [data-close], [data-delete], [data-clear-date], [data-id], [data-day], [data-cal],
     [data-play], [data-plan-today], [data-focus-open], [data-focus-pick], [data-focus-close], [data-focus-done], [data-quest], [data-quest-tab],
@@ -3552,14 +3614,20 @@ document.addEventListener("click", (e) => {
   if (el.dataset.fileDelete) return armed(el, "Weg?") && deleteAttachment(el);
   if (el.dataset.dropFilter !== undefined) {
     state.dropFilter = state.dropFilter === el.dataset.dropFilter ? "" : el.dataset.dropFilter;
+    if (state.dropView === "tag") { state.dropView = "cat"; state.dropTag = null; } // Kategorie-Filter gibt es dort nicht
     if (document.getElementById("dlg").open) document.getElementById("dlg").close();
     return render();
   }
   if (el.dataset.dropTag !== undefined) { state.dropTag = el.dataset.dropTag && el.dataset.dropTag !== state.dropTag ? el.dataset.dropTag : null; return render(); }
+  if (el.dataset.navToggle !== undefined) return toggleNav();
+  if (el.dataset.dropBar !== undefined) { state.dropBarOpen = !state.dropBarOpen; return render(); }
+  if (el.dataset.dropView) { state.dropView = el.dataset.dropView; state.dropTag = null; state.dropFilter = ""; store.set("dropView", state.dropView); return render(); }
+  if (el.dataset.dropAllCat) { state.dropFilter = el.dataset.dropAllCat; state.dropView = "time"; window.scrollTo(0, 0); return render(); }
+  if (el.dataset.dropAllTag) { state.dropTag = el.dataset.dropAllTag; window.scrollTo(0, 0); return render(); }
+  if (el.dataset.dropResortAll !== undefined) return armed(el, "Wirklich alle?") && resortAllDrops();
   if (el.dataset.dropMore !== undefined) { state.dropLimit += 200; return render(); }
   if (el.dataset.dropArchiveView !== undefined) { state.dropArchive = !state.dropArchive; state.dropFilter = ""; return render(); }
   if (el.dataset.dropCats !== undefined) return openDropCats();
-  if (el.dataset.dropImport !== undefined) return openDropImport();
   if (el.dataset.dropResort !== undefined) return mutate("POST", "/api/drops/sort", {}).catch(() => {});
   if (el.dataset.catAccept) return categoryAction("accept", el.dataset.catAccept, null, `Kategorie „${el.dataset.catAccept}“ übernommen`);
   if (el.dataset.catReject) return categoryAction("reject", el.dataset.catReject, null, "Vorschlag verworfen");
@@ -3608,6 +3676,14 @@ document.addEventListener("click", (e) => {
   if (el.dataset.clearPlan !== undefined) { el.closest("form").plan_date.value = ""; return; }
   if (el.dataset.calMode) { state.calMode = el.dataset.calMode; store.set("todo.calMode", state.calMode); return render(); }
   if (el.dataset.week) {
+    if (state.view === "plan") {
+      const cur = mondayOf(state.planFirst || state.today);
+      const to = el.dataset.week === "today" ? (narrow() ? state.today : mondayOf(state.today)) : addDays(cur, el.dataset.week === "next" ? 7 : -7);
+      if (to < addDays(state.planFrom, 14)) state.planFrom = addDays(mondayOf(to), -14);
+      if (to > addDays(state.planTo, -21)) state.planTo = addDays(mondayOf(to), 27);
+      state.planJump = to;
+      return render();
+    }
     const key = state.view === "review" ? "reviewWeek" : "planWeek";
     const cur = state[key] || mondayOf(state.today);
     state[key] = el.dataset.week === "today" ? mondayOf(state.today) : addDays(cur, el.dataset.week === "next" ? 7 : -7);
@@ -3617,7 +3693,11 @@ document.addEventListener("click", (e) => {
     if (document.getElementById("dlg").open) document.getElementById("dlg").close();
     return setView(el.dataset.view);
   }
-  if (el.dataset.project !== undefined) { state.project = el.dataset.project || null; return render(); }
+  if (el.dataset.project !== undefined) {
+    state.project = el.dataset.project || null;
+    closeNav();
+    return state.project && !PROJECT_VIEWS.includes(state.view) ? setView("list") : render();
+  }
   if (el.dataset.close !== undefined) return document.getElementById("dlg").close();
   if (el.dataset.delete !== undefined) return deleteTask(el);
   if (el.dataset.clearDate !== undefined) {
@@ -3645,7 +3725,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("submit", (e) => {
   const handlers = {
     edit: submitEdit, "quest-form": submitQuest, "session-form": submitSession,
-    "drop-form": submitDrop, "drop-edit": (form) => submitDropEdit(form), "drop-import": submitImport, "cat-add": (form) => {
+    "drop-form": submitDrop, "drop-hints": saveDropHints, "drop-edit": (form) => submitDropEdit(form), "cat-add": (form) => {
       categoryAction("add", form.name.value, null, "Kategorie hinzugefügt");
       form.name.value = "";
     },
@@ -3668,7 +3748,11 @@ document.addEventListener("focusout", (e) => {
   if (t && e.target.value.trim() !== t.notes) saveTask(id, { notes: e.target.value.trim() }, "Notizen gespeichert", false);
 });
 document.getElementById("focus").addEventListener("close", () => render());
-document.getElementById("q").addEventListener("input", (e) => { state.query = e.target.value; render(); });
+document.getElementById("q").addEventListener("input", (e) => {
+  state.query = e.target.value;
+  e.target.closest(".search").classList.toggle("has-q", Boolean(state.query)); // am Handy bleibt das Feld dann offen
+  render();
+});
 document.addEventListener("keydown", (e) => {
   const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
   const inFocus = document.getElementById("focus").open;

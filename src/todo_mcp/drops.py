@@ -1,8 +1,7 @@
-"""Ablage: Notizen an mich – erfassen, automatisch einsortieren, importieren.
+"""Ablage: Notizen an mich – erfassen und automatisch einsortieren.
 
 Ein Drop wird sofort gespeichert; die KI sortiert ihn danach im Hintergrund ein (gesammelt, mehrere pro
-Aufruf). So bleibt das Ablegen auch über das Teilen-Menü des Handys ohne Wartezeit, und ein Import mit
-Hunderten Notizen läuft einfach nach und nach durch.
+Aufruf). So bleibt das Ablegen auch über das Teilen-Menü des Handys ohne Wartezeit.
 
 Die Kategorien sind eine feste Liste in den Einstellungen. Passt keine, nimmt die KI die nächstliegende
 und schlägt zusätzlich eine neue vor; der Nutzer übernimmt oder verwirft den Vorschlag.
@@ -25,11 +24,8 @@ import secrets
 import shutil
 import threading
 import warnings
-from collections import Counter
-from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO
-from zoneinfo import ZoneInfo
 
 import httpx
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -41,19 +37,22 @@ from .db import Store
 log = logging.getLogger("todo.drops")
 
 DEFAULT_CATEGORIES = ["Idee", "Link", "Buch & Film", "Einkauf", "Zitat", "Wissen", "Sonstiges"]
-SOURCES = ("app", "share", "claude", "import")
+SOURCES = ("app", "share", "claude", "import")  # import: früher aus Signal übernommene Drops
 MAX_CATEGORIES = 30
 MAX_TEXT = 20_000
-MAX_IMPORT = 2000
 BATCH = 20  # Notizen je KI-Aufruf
 PREVIEWS = 2  # Links gleichzeitig
 MAX_FILE = 25 * 1024 * 1024
 MAX_FILES = 10  # je Anfrage; mehr lädt die Oberfläche in Portionen nach
-MAX_FILES_PER_DROP = 32  # so viele erlaubt Signal je Nachricht
+MAX_FILES_PER_DROP = 32
 PHOTO_SIDE = 1920  # Fotos: Full HD reicht, und so kann Pillow 12-MP-JPEGs gleich halb so groß entpacken
 IMAGE_SIDE = 2560  # Screenshots und andere Bilder: Text soll scharf bleiben
 THUMB_SIDE = 640
 Image.MAX_IMAGE_PIXELS = 40_000_000
+# Nur JPEGs lassen sich schon beim Entpacken verkleinern. Alles andere (PNG, WebP, GIF) liegt in voller
+# Größe im Speicher – ein einfarbiges 39-MP-PNG ist wenige KB groß und entpackt über 150 MB.
+MAX_RAW_PIXELS = 12_000_000
+PREVIEW_TIMEOUT = 25  # Sekunden für eine Linkvorschau insgesamt; die Frist in links gilt nur je Lesevorgang
 
 
 # --- Kategorien ---------------------------------------------------------------
@@ -80,6 +79,14 @@ def find_category(store: Store, name: str) -> str | None:
     return next((c for c in categories(store) if c.lower() == name.strip().lower()), None)
 
 
+MAX_HINTS = 4000
+
+
+def hints(store: Store) -> str:
+    """Freitext des Nutzers: was er ablegt, welche Themen ihm wichtig sind, wie einsortiert werden soll."""
+    return store.get_setting("drop_hints") or ""
+
+
 def rejected(store: Store) -> list[str]:
     raw = store.get_setting("drop_rejected")
     return json.loads(raw) if raw else []
@@ -88,90 +95,6 @@ def rejected(store: Store) -> list[str]:
 def reject(store: Store, name: str) -> None:
     names = [n for n in rejected(store) if n.lower() != name.lower()]
     store.set_setting("drop_rejected", json.dumps([*names, name][-50:], ensure_ascii=False))
-
-
-# --- Import -------------------------------------------------------------------
-
-# Zeilen wie „[2024-03-12 14:03] Ich: …“ (Signal-Export), „12.03.24, 14:03 - Ich: …“ oder „2024-03-12 Text“
-STAMP = re.compile(r"""^\s*\[?
-    (?P<date>\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4})
-    (?:(?:,\s*|\s+|T)(?P<time>\d{1,2}:\d{2})(?::\d{2})?)?
-    \]?\s*(?:[-–:]\s+)?""", re.X)
-SENDER = re.compile(r"^([^:\n]{1,40}):\s")
-# Anhänge in einem Export als Markdown-Link auf eine Datei daneben: ![name](./media/datei.jpg)
-ATTACHMENT = re.compile(r"!?\[([^\]\n]*)\]\((\./[^)\s]+)\)")
-EXPORT_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d-]{8}(?:\.\d+)?_\d+_?")  # sigexport: Zeitstempel vor dem Namen
-
-
-def _attachment_name(name: str, path: str) -> str:
-    """„2026-07-17T02-55-06.481_00_None.jpeg“ → „Foto.jpeg“, sonst der Name ohne Zeitstempel."""
-    name = EXPORT_PREFIX.sub("", name or path.rsplit("/", 1)[-1])
-    stem, _, ext = name.rpartition(".")
-    if stem in ("", "None"):
-        stem = "Foto" if ext.lower() in ("jpg", "jpeg", "png", "webp", "gif", "heic") else "Datei"
-    return f"{stem}.{ext}" if ext else stem
-
-
-def _take_attachments(drop: dict) -> dict:
-    found = ATTACHMENT.findall(drop["text"])
-    if found:
-        drop["attachments"] = [{"name": _attachment_name(n, p), "path": p.removeprefix("./")} for n, p in found]
-        drop["text"] = re.sub(r"[ \t]+\n", "\n", ATTACHMENT.sub("", drop["text"])).strip()
-    return drop
-
-
-def _stamp(date_text: str, time_text: str | None, tz: ZoneInfo) -> str | None:
-    try:
-        if "-" in date_text:
-            day = datetime.strptime(date_text, "%Y-%m-%d")
-        else:
-            d, m, y = date_text.split(".")
-            day = datetime(int(y) + (2000 if len(y) == 2 else 0), int(m), int(d))
-        if time_text:
-            h, mi = map(int, time_text.split(":"))
-            day = day.replace(hour=h, minute=mi)
-        return day.replace(tzinfo=tz).isoformat(timespec="seconds")
-    except ValueError:
-        return None
-
-
-def split_import(text: str, tz: ZoneInfo) -> list[dict]:
-    """Eingefügten Text in einzelne Drops teilen.
-
-    Beginnen mindestens zwei Zeilen mit Datum (z. B. aus einem Export), startet jede davon einen Drop mit
-    diesem Datum; folgende Zeilen gehören dazu. Ein Absender wie „Ich:“, der vor fast jeder Nachricht
-    steht, wird entfernt. Ohne Datumszeilen trennt eine Leerzeile die Drops. Verweise auf Anhänge
-    (Markdown-Links auf ./…) kommen nach attachments: [{name, path}]; die Dateien lädt die Oberfläche
-    dann aus dem gewählten Export-Ordner hoch."""
-    lines = text.replace("\r\n", "\n").split("\n")
-    stamped = [(i, m) for i, line in enumerate(lines) if (m := STAMP.match(line)) and line[m.end():].strip()]
-    if len(stamped) < 2:
-        blocks = re.split(r"\n\s*\n", text.replace("\r\n", "\n"))
-        parts = [_take_attachments({"text": b.strip()[:MAX_TEXT]}) for b in blocks if b.strip()]
-        return [d for d in parts if d["text"] or d.get("attachments")][:MAX_IMPORT]
-
-    rests = {i: lines[i][m.end():] for i, m in stamped}
-    senders = Counter(s.group(1) for r in rests.values() if (s := SENDER.match(r)))
-    sender = next((name for name, n in senders.most_common(1) if n >= 0.8 * len(stamped)), None)
-
-    out: list[dict] = []
-    starts = {i: m for i, m in stamped}
-    current: dict | None = None
-    for i, line in enumerate(lines):
-        if i in starts:
-            rest = rests[i]
-            if sender and rest.startswith(sender + ":"):
-                rest = rest[len(sender) + 1:].lstrip()
-            current = {"text": rest, "created_at": _stamp(starts[i]["date"], starts[i]["time"], tz)}
-            out.append(current)
-        elif current is not None:
-            current["text"] += "\n" + line
-    for d in out:
-        d["text"] = d["text"].strip()[:MAX_TEXT]
-        if not d["created_at"]:
-            del d["created_at"]
-        _take_attachments(d)
-    return [d for d in out if d["text"] or d.get("attachments")][:MAX_IMPORT]
 
 
 # --- Anhänge --------------------------------------------------------------------
@@ -192,6 +115,8 @@ def _open_image(src: bytes | BinaryIO, side: int) -> Image.Image | None:
                 # draft verkleinert in Zweierschritten schon beim Entpacken, solange das Ziel noch hineinpasst
                 ratio = side / max(img.size)
                 img.draft("RGB", (round(img.width * ratio), round(img.height * ratio)))
+            elif img.width * img.height > MAX_RAW_PIXELS:
+                return None
             img.load()
         return img
     except (UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning, OSError):
@@ -387,7 +312,7 @@ class Sorter:
     async def _classify(self, batch: list[dict]) -> bool:
         names = categories(self.store)
         try:
-            results = {r["id"]: r for r in await self.agent.classify([self._item(d) for d in batch], names, rejected(self.store))}
+            results = {r["id"]: r for r in await self.agent.classify([self._item(d) for d in batch], names, rejected(self.store), hints(self.store))}
         except AgentError as e:
             self._set_error(str(e))
             return False
@@ -421,17 +346,22 @@ class Sorter:
     async def _preview(self, drop: dict) -> None:
         link = None
         if url := links.first_url(drop["text"]):
+            # Vorab als erledigt markieren: Reißt eine Seite den Prozess mit, wird sie nach dem Neustart
+            # nicht wieder und wieder geholt.
+            self.store.set_link(drop["id"], None, self.now_iso())
             try:
-                link = await links.fetch_preview(url)
+                async with asyncio.timeout(PREVIEW_TIMEOUT):
+                    link = await links.fetch_preview(url)
             except (httpx.HTTPError, ValueError, OSError) as e:  # Zeitüberschreitung, kaputte Seite …: ohne Vorschau
-                log.info("Keine Linkvorschau für %s: %s", url, e)
+                log.info("Keine Linkvorschau für Drop %s: %s", drop["id"], type(e).__name__)  # die Adresse gehört nicht ins Log
             image = link.pop("image_bytes") if link else None
             if image and (stored := await asyncio.to_thread(self.files.save_preview, image)):
                 link["image"] = stored
         self.store.set_link(drop["id"], link, self.now_iso())
 
     def _item(self, drop: dict) -> dict:
-        """Was die KI von einem Drop sieht: Text, Dateinamen, PDF-Anfang und das erste Foto als Vorschau."""
+        """Was die KI von einem Drop sieht: Text, Dateinamen, PDF-Anfang, Linkvorschau samt Seitentext und das
+        erste Foto als Vorschau."""
         item: dict = {"id": drop["id"], "text": drop["text"]}
         if drop["files"]:
             item["files"] = [f"{f['name']} ({ {'image': 'Foto', 'pdf': 'PDF'}.get(f['kind'], 'Datei') })"
@@ -443,4 +373,6 @@ class Sorter:
                     break
         if link := drop.get("link"):
             item["link"] = " – ".join(x for x in (link.get("site"), link.get("title"), link.get("description")) if x)
+            if link.get("excerpt"):
+                item["page"] = link["excerpt"]
         return item

@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS drops (        -- Ablage: Notizen an mich, automatisc
     pinned     INTEGER NOT NULL DEFAULT 0,
     archived   INTEGER NOT NULL DEFAULT 0,
     sorted_at  TEXT,                      -- NULL = wartet auf die KI
-    link       TEXT,                      -- Linkvorschau als JSON: url, title, description, site, image
+    link       TEXT,                      -- Linkvorschau als JSON: url, title, description, site, image, excerpt
     link_at    TEXT,                      -- NULL = Link noch nicht angeschaut
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -320,6 +320,7 @@ class Store:
             d["link"] = json.loads(d["link"]) if d["link"] else None
             if d["link"] and not internal:  # Speichername des Vorschaubilds bleibt auf dem Server
                 d["link"]["image"] = bool(d["link"].get("image"))
+                d["link"].pop("excerpt", None)
             d["files"] = []
             out.append(d)
         if out:
@@ -345,10 +346,6 @@ class Store:
 
     def unsorted_drops(self, limit: int) -> list[dict]:
         return self._drops(self._q("SELECT * FROM drops WHERE sorted_at IS NULL ORDER BY id LIMIT ?", (limit,)), internal=True)
-
-    def imported_at(self, created_at: str) -> list[dict]:
-        """Schon importierte Drops mit diesem Zeitpunkt – damit ein zweiter Import nichts doppelt anlegt."""
-        return self._drops(self._q("SELECT * FROM drops WHERE created_at = ? AND source = 'import'", (created_at,)))
 
     def drops_without_preview(self, limit: int) -> list[dict]:
         return self._drops(self._q("SELECT * FROM drops WHERE link_at IS NULL ORDER BY id LIMIT ?", (limit,)), internal=True)

@@ -21,7 +21,6 @@ import time
 from urllib.parse import urlparse
 
 from cryptography.fernet import Fernet, InvalidToken
-
 from mcp.server.auth.provider import (
     AccessToken,
     AuthorizationCode,
@@ -69,7 +68,6 @@ class KeyAuth:
         self.store = store
         self.access_key = access_key
         self.public_url = public_url.rstrip("/")
-        self._session_secret = hmac.new(access_key.encode(), b"session-cookie", hashlib.sha256).digest()
         self._fernet = Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"todo-totp:" + access_key.encode()).digest()))
         self._totp_lock = threading.Lock()
         self._check_key_rotation()
@@ -89,7 +87,7 @@ class KeyAuth:
             self.store.delete_clients()
             for key in ("totp_secret", "totp_pending", "totp_last", "totp_recovery", "agent_key"):
                 self.store.set_setting(key, "")
-            self.store.set_setting("session_epoch", str(self._epoch() + 1))
+            self._new_session_secret()
         self.store.set_setting("key_fingerprint", fingerprint)
 
     # --- Key & Sitzungs-Cookie -------------------------------------------
@@ -97,32 +95,30 @@ class KeyAuth:
     def check_key(self, candidate: str) -> bool:
         return hmac.compare_digest(candidate.strip().encode(), self.access_key.encode())
 
-    def _epoch(self) -> int:
-        return int(self.store.get_setting("session_epoch") or 0)
+    def _new_session_secret(self) -> str:
+        secret = secrets.token_hex(32)
+        self.store.set_setting("session_secret", secret)
+        return secret
 
     def _sign(self, payload: str) -> str:
-        return hmac.new(self._session_secret, payload.encode(), hashlib.sha256).hexdigest()
+        # Das Geheimnis ist zufällig und nicht aus dem Key ableitbar: Wer nur den Key kennt, kann sich
+        # kein Cookie bauen und käme so an der Zwei-Faktor-Anmeldung vorbei. Ein neues Geheimnis macht
+        # alle ausgegebenen Cookies ungültig.
+        secret = self.store.get_setting("session_secret") or self._new_session_secret()
+        return hmac.new(bytes.fromhex(secret), payload.encode(), hashlib.sha256).hexdigest()
 
     def make_session(self) -> str:
-        payload = f"{int(time.time()) + SESSION_TTL}.{self._epoch()}"
-        return f"{payload}.{self._sign(payload)}"
+        expires = str(int(time.time()) + SESSION_TTL)
+        return f"{expires}.{self._sign(expires)}"
 
     def check_session(self, cookie: str | None) -> bool:
-        parts = (cookie or "").split(".")
-        if len(parts) == 2:  # Cookies von vor der Epoche gelten, bis zum ersten „Überall abmelden“
-            expires, sig, epoch = parts[0], parts[1], "0"
-            payload = expires
-        elif len(parts) == 3:
-            expires, epoch, sig = parts
-            payload = f"{expires}.{epoch}"
-        else:
-            return False
-        return (hmac.compare_digest(sig.encode(), self._sign(payload).encode()) and expires.isdigit()
-                and int(expires) > time.time() and epoch == str(self._epoch()))
+        expires, _, sig = (cookie or "").partition(".")
+        return (expires.isdigit() and int(expires) > time.time()
+                and hmac.compare_digest(sig.encode(), self._sign(expires).encode()))
 
     def revoke_all(self) -> None:
         """Alle Browser-Sitzungen und OAuth-Verbindungen beenden (der Aufrufer bekommt ein neues Cookie)."""
-        self.store.set_setting("session_epoch", str(self._epoch() + 1))
+        self._new_session_secret()
         self.store.delete_all_tokens()
         self._pending.clear()
         self._codes.clear()

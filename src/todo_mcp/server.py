@@ -9,10 +9,12 @@ Notizen an mich, die die KI in Kategorien einsortiert.
 import asyncio
 import base64
 import contextlib
+import functools
 import gzip
 import hashlib
 import hmac
 import html
+import ipaddress
 import logging
 import os
 import re
@@ -25,7 +27,11 @@ from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo
 
 import uvicorn
-from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+from mcp.server.auth.settings import (
+    AuthSettings,
+    ClientRegistrationOptions,
+    RevocationOptions,
+)
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -33,7 +39,14 @@ from mcp_types import ToolAnnotations
 from pydantic import Field
 from starlette.datastructures import MutableHeaders, UploadFile
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from starlette.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 
 from . import drops, links
 from .agent import SKILL_NAME, Agent, AgentError, skill_zip
@@ -46,6 +59,7 @@ ACCESS_KEY = os.environ.get("TODO_ACCESS_KEY", "")
 PUBLIC_URL = os.environ.get("TODO_PUBLIC_URL", "http://localhost:8000").rstrip("/")
 DB_PATH = os.environ.get("TODO_DB_PATH", "data/todo.db")
 TZ = ZoneInfo(os.environ.get("TODO_TIMEZONE", "Europe/Berlin"))
+log = logging.getLogger(__name__)
 PORT = int(os.environ.get("PORT", "8000"))
 STATIC = Path(__file__).parent / "static"
 SESSION_COOKIE = "todo_session"
@@ -121,14 +135,14 @@ def check_date(value: str) -> str:
     try:
         return date.fromisoformat(value).isoformat()
     except ValueError:
-        raise ToolError(f"Ungültiges Datum '{value}', erwartet YYYY-MM-DD")
+        raise ToolError(f"Ungültiges Datum '{value}', erwartet YYYY-MM-DD") from None
 
 
 def check_time(value: str) -> str:
     try:
         return datetime.strptime(value, "%H:%M").strftime("%H:%M")
     except ValueError:
-        raise ToolError(f"Ungültige Uhrzeit '{value}', erwartet HH:MM")
+        raise ToolError(f"Ungültige Uhrzeit '{value}', erwartet HH:MM") from None
 
 
 def clean_tags(tags: list[str]) -> list[str]:
@@ -156,7 +170,7 @@ def require_quest(quest_id: int) -> dict:
 
 def check_color(value: str) -> str:
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
-        raise ToolError(f"Ungültige Farbe '{value}', erwartet #rrggbb")
+        raise ToolError(f"Ungültige Farbe '{value}', erwartet #rrggbb") from None
     return value.lower()
 
 
@@ -165,7 +179,7 @@ def check_stamp(value: str) -> str:
     try:
         d = datetime.fromisoformat(value)
     except ValueError:
-        raise ToolError(f"Ungültiger Zeitpunkt '{value}', erwartet YYYY-MM-DDTHH:MM")
+        raise ToolError(f"Ungültiger Zeitpunkt '{value}', erwartet YYYY-MM-DDTHH:MM") from None
     if d.tzinfo is None:
         d = d.replace(tzinfo=TZ)
     return d.astimezone(TZ).isoformat(timespec="seconds")
@@ -194,6 +208,7 @@ def settings_payload() -> dict:
     return {
         "weekly_target_hours": weekly_target(),
         "drop_categories": drops.categories(store),
+        "drop_hints": drops.hints(store),
         "drop_sorting": {"ready": agent.ready(), "error": sorter.error},
         "drop_token": bool(store.get_setting("drop_token_hash")),
     }
@@ -558,12 +573,10 @@ def check_drop_text(text: str, allow_empty: bool = False) -> str:
 
 
 def create_drop(text: str, source: str, category: str | None = None, tags: list[str] | None = None,
-                attachments: list[dict] | None = None, created_at: str | None = None) -> dict:
+                attachments: list[dict] | None = None) -> dict:
     """Ohne Kategorie sortiert die KI im Hintergrund ein; das Ergebnis kommt live in der Oberfläche an.
-    attachments: schon gespeicherte Dateien (FileStore.save). created_at: z. B. das Datum aus einem Export."""
+    attachments: schon gespeicherte Dateien (FileStore.save)."""
     fields: dict = {"text": check_drop_text(text, allow_empty=bool(attachments)), "source": source, "tags": clean_tags(tags or [])}
-    if created_at:
-        fields["created_at"] = check_stamp(created_at)
     now = now_iso()
     if category:
         fields.update(category=check_category(category), sorted_at=now)
@@ -677,10 +690,19 @@ def delete_drops(drop_ids: list[int]) -> dict:
 # --- Weboberfläche ---------------------------------------------------------
 
 _failed_logins: dict[str, list[float]] = {}
+MAX_THROTTLED = 5000  # Adressen, die sich die Bremse merkt
+_code_failures: list[float] = []
+MAX_CODE_FAILURES = 5  # falsche 2FA-Codes nach richtigem Key in 15 Minuten, über alle Adressen
 
 
 def client_ip(request: Request) -> str:
-    return request.headers.get("fly-client-ip") or (request.client.host if request.client else "?")
+    """Adresse für die Bremse. IPv6 zählt als /64-Netz – sonst hätte ein einzelner Anschluss beliebig viele Versuche."""
+    ip = request.headers.get("fly-client-ip") or (request.client.host if request.client else "?")
+    try:
+        parsed = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False).network_address) if parsed.version == 6 else ip
 
 
 async def throttled(request: Request, check, message: str) -> str | None:
@@ -694,9 +716,11 @@ async def throttled(request: Request, check, message: str) -> str | None:
         _failed_logins.pop(ip, None)
         return None
     _failed_logins[ip] = [*recent, now]
-    if len(_failed_logins) > 5000:  # Speicher begrenzen, falls viele Adressen probieren
+    if len(_failed_logins) > MAX_THROTTLED:  # Speicher begrenzen, falls viele Adressen probieren
         for stale in [k for k, v in _failed_logins.items() if v[-1] < now - 900]:
             del _failed_logins[stale]
+        while len(_failed_logins) > MAX_THROTTLED:  # alle noch frisch: die ältesten Einträge fallen heraus
+            del _failed_logins[next(iter(_failed_logins))]
     await asyncio.sleep(1)
     return message
 
@@ -706,7 +730,23 @@ async def verify_login(request: Request, key: str | None, code: str) -> str | No
     Der Code wird erst geprüft, wenn der Key stimmt, damit Fremde keine Wiederherstellungscodes verbrauchen."""
     two_factor = auth.two_factor_enabled()
     message = ("Der Code ist falsch." if key is None else "Key oder Code ist falsch.") if two_factor else "Der Key ist falsch."
-    return await throttled(request, lambda: (key is None or auth.check_key(key)) and auth.check_second_factor(code), message)
+
+    def check() -> bool:
+        if key is not None and not auth.check_key(key):
+            return False
+        if not two_factor:
+            return True
+        # Wer den Key hat, könnte die sechs Ziffern von vielen Adressen aus durchprobieren. Deshalb zählen
+        # falsche Codes nach richtigem Key für alle gemeinsam.
+        now = time.time()
+        _code_failures[:] = [t for t in _code_failures if t > now - 900]
+        if len(_code_failures) >= MAX_CODE_FAILURES:
+            return False
+        if auth.check_second_factor(code):
+            return True
+        _code_failures.append(now)
+        return False
+    return await throttled(request, check, message)
 
 
 def logged_in(request: Request) -> bool:
@@ -719,6 +759,68 @@ def with_session(response: Response) -> Response:
         secure=PUBLIC_URL.startswith("https://"), samesite="lax",
     )
     return response
+
+
+def same_origin(request: Request) -> bool:
+    """CSRF-Schutz für schreibende Browser-Anfragen: nur von der eigenen Seite."""
+    origin = request.headers.get("origin")
+    if origin is None:
+        return request.headers.get("sec-fetch-site") in (None, "same-origin")
+    return origin == f"{request.url.scheme}://{request.url.netloc}" or origin == PUBLIC_URL
+
+
+def guard(request: Request) -> Response | None:
+    """Schreibende Browser-Anfragen: angemeldet und von der eigenen Seite."""
+    if not logged_in(request):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    if not same_origin(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    return None
+
+
+def tool_error(e: ToolError) -> Response:
+    return JSONResponse({"error": str(e)}, status_code=404 if "existiert nicht" in str(e) else 400)
+
+
+def signed_in(handler):
+    """Lesende Route der Oberfläche: nur mit Anmeldung."""
+    @functools.wraps(handler)
+    async def route(request: Request) -> Response:
+        if not logged_in(request):
+            return JSONResponse({"error": "unauthorized"}, status_code=401)
+        return await handler(request)
+    return route
+
+
+def writes(handler):
+    """Schreibende Route der Oberfläche: angemeldet, von der eigenen Seite, Eingabefehler als JSON-Antwort."""
+    @functools.wraps(handler)
+    async def route(request: Request) -> Response:
+        if denied := guard(request):
+            return denied
+        try:
+            return await handler(request)
+        except ToolError as e:
+            return tool_error(e)
+        except (KeyError, ValueError, TypeError) as e:  # kaputtes JSON, fehlende oder falsch getypte Felder
+            log.info("Ungültige Anfrage an %s: %s", request.url.path, type(e).__name__)
+            return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    return route
+
+
+async def json_object(request: Request) -> dict:
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise TypeError("JSON-Objekt erwartet")
+    return body
+
+
+def is_str_list(value) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+# Anhänge und Vorschaubilder ändern sich unter ihrer Adresse nie
+PRIVATE_FOREVER = "private, max-age=31536000, immutable"
 
 
 # Login- und Freigabeseiten kommen ohne Skripte aus. Kein form-action: Nach der OAuth-Freigabe leitet
@@ -774,7 +876,7 @@ def index_page() -> tuple[bytes, bytes, str]:
     if _page_cache.get("mtime") != mtime:
         raw = path.read_bytes()
         # Nur das eine eingebettete Skript darf laufen – eingeschleustes HTML kann kein Skript ausführen
-        scripts = re.findall(rb"<script>(.*?)</script>", raw, re.S)
+        scripts = re.findall(rb"<script>(.*?)</script>", raw, re.DOTALL)
         hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(x).digest()).decode()}'" for x in scripts)
         csp = (f"default-src 'self'; script-src {hashes}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                "font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
@@ -824,9 +926,8 @@ async def logout(request: Request) -> Response:
 
 
 @mcp.custom_route("/api/tasks", methods=["GET"])
+@signed_in
 async def api_tasks(request: Request) -> Response:
-    if not logged_in(request):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
     etag = data_etag()
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
@@ -839,26 +940,17 @@ async def api_tasks(request: Request) -> Response:
 
 
 @mcp.custom_route("/api/events", methods=["GET"])
+@signed_in
 async def api_events(request: Request) -> Response:
     """Server-Sent Events: jede Änderung (Web, Handy, Claude) kommt sofort bei allen offenen Seiten an."""
-    if not logged_in(request):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
     return StreamingResponse(live.stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
-
-def same_origin(request: Request) -> bool:
-    """CSRF-Schutz für schreibende Browser-Anfragen: nur von der eigenen Seite."""
-    origin = request.headers.get("origin")
-    if origin is None:
-        return request.headers.get("sec-fetch-site") in (None, "same-origin")
-    return origin == f"{request.url.scheme}://{request.url.netloc}" or origin == PUBLIC_URL
 
 
 EDITABLE = {"title", "notes", "status", "due_date", "due_time", "priority", "project", "tags", "quest_id", "plan_date"}
 
 
-def invalid_fields(body: dict) -> str | None:
+def invalid_fields(body: dict, statuses: tuple[str, ...] = STATUSES) -> str | None:
     """Typprüfung, die bei MCP-Aufrufen das SDK übernimmt."""
     for key in ("title", "notes", "due_date", "due_time", "project", "plan_date", "color", "started_at", "ended_at"):
         if key in body and not isinstance(body[key], str):
@@ -868,91 +960,54 @@ def invalid_fields(body: dict) -> str | None:
     for key in ("quest_id", "task_id"):
         if key in body and (not isinstance(body[key], int) or isinstance(body[key], bool)):
             return f"{key} muss eine Zahl sein"
-    if "status" in body and body["status"] not in STATUSES:
-        return f"status muss einer von {', '.join(STATUSES)} sein"
+    if "status" in body and body["status"] not in statuses:
+        return f"status muss einer von {', '.join(statuses)} sein"
     if "priority" in body and body["priority"] not in (*PRIORITIES, "none"):
         return "priority muss low, medium, high oder none sein"
-    if "tags" in body and not (isinstance(body["tags"], list) and all(isinstance(t, str) for t in body["tags"])):
+    if "tags" in body and not is_str_list(body["tags"]):
         return "tags muss eine Liste von Texten sein"
     return None
 
 
 @mcp.custom_route("/api/tasks/{task_id:int}", methods=["PATCH", "DELETE"])
+@writes
 async def api_task(request: Request) -> Response:
-    if denied := guard(request):
-        return denied
     task_id = request.path_params["task_id"]
-    try:
-        if request.method == "DELETE":
-            delete_tasks([task_id])
-            return Response(status_code=204)
-        body = await json_body(request, EDITABLE)
-        # Gleiche Prüfregeln wie das MCP-Tool
-        return JSONResponse(update_task(task_id, **body))
-    except ToolError as e:
-        return tool_error(e)
-    except (ValueError, TypeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    if request.method == "DELETE":
+        delete_tasks([task_id])
+        return Response(status_code=204)
+    return JSONResponse(update_task(task_id, **await json_body(request, EDITABLE)))  # gleiche Prüfregeln wie das MCP-Tool
 
 
-def guard(request: Request) -> Response | None:
-    """Schreibende Browser-Anfragen: angemeldet und von der eigenen Seite."""
-    if not logged_in(request):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
-    if not same_origin(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-    return None
-
-
-async def json_body(request: Request, allowed: set[str]) -> dict:
+async def json_body(request: Request, allowed: set[str], statuses: tuple[str, ...] = STATUSES) -> dict:
     body = await request.json()
     if not isinstance(body, dict) or not set(body) <= allowed:
         raise ToolError(f"Erlaubte Felder: {', '.join(sorted(allowed))}")
-    problem = invalid_fields(body)
-    if problem:
+    if problem := invalid_fields(body, statuses):
         raise ToolError(problem)
     return body
 
 
-def tool_error(e: ToolError) -> Response:
-    return JSONResponse({"error": str(e)}, status_code=404 if "existiert nicht" in str(e) else 400)
-
-
 @mcp.custom_route("/api/quests", methods=["POST"])
 @mcp.custom_route("/api/quests/{quest_id:int}", methods=["PATCH", "DELETE"])
+@writes
 async def api_quest(request: Request) -> Response:
-    if denied := guard(request):
-        return denied
-    try:
-        if request.method == "POST":
-            return JSONResponse(add_quest(**await json_body(request, {"title", "notes", "color"})))
-        quest_id = request.path_params["quest_id"]
-        if request.method == "DELETE":
-            require_quest(quest_id)
-            store.delete_quest(quest_id)
-            return Response(status_code=204)
-        body = await json_body(request, {"title", "notes", "color", "status"})
-        if "status" in body and body["status"] not in QUEST_STATUSES:
-            raise ToolError("status muss active oder completed sein")
-        return JSONResponse(update_quest(quest_id, **body))
-    except ToolError as e:
-        return tool_error(e)
-    except (ValueError, TypeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    if request.method == "POST":
+        return JSONResponse(add_quest(**await json_body(request, {"title", "notes", "color"})))
+    quest_id = request.path_params["quest_id"]
+    if request.method == "DELETE":
+        require_quest(quest_id)
+        store.delete_quest(quest_id)
+        return Response(status_code=204)
+    return JSONResponse(update_quest(quest_id, **await json_body(request, {"title", "notes", "color", "status"}, QUEST_STATUSES)))
 
 
 @mcp.custom_route("/api/focus", methods=["POST"])
+@writes
 async def api_focus(request: Request) -> Response:
     """{"task_id": n} startet den Timer, {} hält ihn an."""
-    if denied := guard(request):
-        return denied
-    try:
-        body = await json_body(request, {"task_id"})
-        return JSONResponse(start_focus(body["task_id"]) if "task_id" in body else stop_focus())
-    except ToolError as e:
-        return tool_error(e)
-    except (ValueError, TypeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    body = await json_body(request, {"task_id"})
+    return JSONResponse(start_focus(body["task_id"]) if "task_id" in body else stop_focus())
 
 
 def checked_span(task_id: int, started_at: str, ended_at: str) -> tuple[int, str, str]:
@@ -968,58 +1023,43 @@ def checked_span(task_id: int, started_at: str, ended_at: str) -> tuple[int, str
 
 @mcp.custom_route("/api/sessions", methods=["POST"])
 @mcp.custom_route("/api/sessions/{session_id:int}", methods=["PATCH", "DELETE"])
+@writes
 async def api_session(request: Request) -> Response:
     """Zeit nachtragen, korrigieren oder löschen."""
-    if denied := guard(request):
-        return denied
-    try:
-        if request.method == "POST":
-            body = await json_body(request, {"task_id", "started_at", "ended_at"})
-            return JSONResponse(store.insert_session(*checked_span(body["task_id"], body["started_at"], body["ended_at"])))
-        session = store.get_session(request.path_params["session_id"])
-        if session is None:
-            raise ToolError("Eintrag existiert nicht")
-        if request.method == "DELETE":
-            store.delete_session(session["id"])
-            return Response(status_code=204)
-        if session["ended_at"] is None:
-            raise ToolError("Der Timer läuft noch")
-        body = {**session, **await json_body(request, {"task_id", "started_at", "ended_at"})}
-        task_id, start, end = checked_span(body["task_id"], body["started_at"], body["ended_at"])
-        return JSONResponse(store.update_session(session["id"], {"task_id": task_id, "started_at": start, "ended_at": end}))
-    except ToolError as e:
-        return tool_error(e)
-    except (KeyError, ValueError, TypeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    fields = {"task_id", "started_at", "ended_at"}
+    if request.method == "POST":
+        body = await json_body(request, fields)
+        return JSONResponse(store.insert_session(*checked_span(body["task_id"], body["started_at"], body["ended_at"])))
+    session = store.get_session(request.path_params["session_id"])
+    if session is None:
+        raise ToolError("Eintrag existiert nicht")
+    if request.method == "DELETE":
+        store.delete_session(session["id"])
+        return Response(status_code=204)
+    if session["ended_at"] is None:
+        raise ToolError("Der Timer läuft noch")
+    body = {**session, **await json_body(request, fields)}
+    task_id, start, end = checked_span(body["task_id"], body["started_at"], body["ended_at"])
+    return JSONResponse(store.update_session(session["id"], {"task_id": task_id, "started_at": start, "ended_at": end}))
 
 
 @mcp.custom_route("/api/tasks", methods=["POST"])
+@writes
 async def api_create_task(request: Request) -> Response:
     """Aufgabe direkt in der Oberfläche anlegen (ohne KI)."""
-    if denied := guard(request):
-        return denied
-    try:
-        body = await json_body(request, {"title", "notes", "plan_date", "due_date", "priority", "project", "quest_id"})
-        if body.get("quest_id") == 0:
-            body.pop("quest_id")
-        if body.get("priority") == "none":
-            body.pop("priority")
-        return JSONResponse(add_task(**body))
-    except ToolError as e:
-        return tool_error(e)
-    except (ValueError, TypeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    body = await json_body(request, {"title", "notes", "plan_date", "due_date", "priority", "project", "quest_id"})
+    if body.get("quest_id") == 0:
+        body.pop("quest_id")
+    if body.get("priority") == "none":
+        body.pop("priority")
+    return JSONResponse(add_task(**body))
 
 
 @mcp.custom_route("/api/agent", methods=["POST"])
+@writes
 async def api_agent(request: Request) -> Response:
     """KI-Assistent: Beschreibung in eigenen Worten → angelegte Aufgaben."""
-    if denied := guard(request):
-        return denied
-    try:
-        text = str((await request.json()).get("text", "")).strip()
-    except (ValueError, AttributeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    text = str((await json_object(request)).get("text", "")).strip()
     if not text:
         return JSONResponse({"error": "Beschreib zuerst, was zu tun ist."}, status_code=400)
     if len(text) > 4000:
@@ -1037,42 +1077,38 @@ async def api_agent(request: Request) -> Response:
     return JSONResponse({"reply": reply, "tasks": created, "model": agent.config().model})
 
 
-@mcp.custom_route("/api/agent/config", methods=["GET", "PUT"])
+@mcp.custom_route("/api/agent/config", methods=["GET"])
+@signed_in
 async def api_agent_config(request: Request) -> Response:
-    if request.method == "GET":
-        if not logged_in(request):
-            return JSONResponse({"error": "unauthorized"}, status_code=401)
-        return JSONResponse(agent.public_config())
-    if denied := guard(request):
-        return denied
+    return JSONResponse(agent.public_config())
+
+
+@mcp.custom_route("/api/agent/config", methods=["PUT"])
+@writes
+async def api_save_agent_config(request: Request) -> Response:
+    body = await json_object(request)
     try:
-        body = await request.json()
         saved = agent.save(
             str(body.get("provider", "")), str(body.get("base_url") or ""), str(body.get("model") or ""),
             str(body["api_key"]) if body.get("api_key") else None, bool(body.get("clear_key")),
         )
-        store.touch_settings()
-        sorter.kick()  # mit neuer KI-Konfiguration liegengebliebene Drops einsortieren
-        return JSONResponse(saved)
     except AgentError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    except (ValueError, AttributeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    store.touch_settings()
+    sorter.kick()  # mit neuer KI-Konfiguration liegengebliebene Drops einsortieren
+    return JSONResponse(saved)
 
 
 @mcp.custom_route("/api/agent/models", methods=["POST"])
+@writes
 async def api_agent_models(request: Request) -> Response:
     """Modelle beim Anbieter abfragen – prüft dabei gleich den Key, auch vor dem Speichern."""
-    if denied := guard(request):
-        return denied
+    body = await json_object(request)
     try:
-        body = await request.json()
         cfg = agent.draft(str(body.get("provider", "")), body.get("base_url"), body.get("api_key") or None)
         return JSONResponse({"models": await agent.models(cfg)})
     except AgentError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    except (ValueError, AttributeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
 
 
 @mcp.custom_route(f"/skill/{SKILL_NAME}.zip", methods=["GET"])
@@ -1085,19 +1121,14 @@ async def skill_download(request: Request) -> Response:
 
 
 @mcp.custom_route("/api/settings", methods=["PATCH"])
+@writes
 async def api_settings(request: Request) -> Response:
-    if denied := guard(request):
-        return denied
-    try:
-        body = await request.json()
-        target = body["weekly_target_hours"]
-        if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= 168:
-            raise ValueError
-        store.set_setting("weekly_target_hours", str(target))
-        store.touch_settings()
-        return JSONResponse(settings_payload())
-    except (KeyError, ValueError, TypeError):
+    target = (await json_object(request)).get("weekly_target_hours")
+    if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= 168:
         return JSONResponse({"error": "Wochenziel muss zwischen 0 und 168 Stunden liegen"}, status_code=400)
+    store.set_setting("weekly_target_hours", str(target))
+    store.touch_settings()
+    return JSONResponse(settings_payload())
 
 
 # --- Ablage: Weboberfläche, Teilen-Menü und Kurzbefehl ------------------------
@@ -1114,7 +1145,7 @@ def drop_body(body, allowed: set[str]) -> dict:
     for key in ("pinned", "archived"):
         if key in body and not isinstance(body[key], bool):
             raise ToolError(f"{key} muss true oder false sein")
-    if "tags" in body and not (isinstance(body["tags"], list) and all(isinstance(t, str) for t in body["tags"])):
+    if "tags" in body and not is_str_list(body["tags"]):
         raise ToolError("tags muss eine Liste von Texten sein")
     return body
 
@@ -1149,23 +1180,24 @@ async def api_create_drop(request: Request) -> Response:
             body = drop_body(await request.json(), {"text", "category", "tags"})
         elif content_type.startswith(("multipart/form-data", "application/x-www-form-urlencoded")):
             form = await request.form()
-            text, created_at = form.get("text"), form.get("created_at")
+            text = form.get("text")
             body = {"text": text if isinstance(text, str) else ""}
-            source = form.get("source") if form.get("source") in ("share", "import") else "app"
-            # Ein Datum gibt es nur beim Import (Anhänge aus einem Export), sonst gilt jetzt
-            if source == "import" and isinstance(created_at, str) and created_at:
-                body["created_at"] = created_at
+            source = "share" if form.get("source") == "share" else "app"
             uploaded = await save_uploads(form)
         else:
             body = {"text": (await request.body()).decode()}
-        return JSONResponse(create_drop(body.get("text", ""), source, body.get("category"), body.get("tags"),
-                                        uploaded, body.get("created_at")))
+        return JSONResponse(create_drop(body.get("text", ""), source, body.get("category"), body.get("tags"), uploaded))
     except ToolError as e:
-        for f in uploaded:
-            files.remove(f["stored"])
+        discard(uploaded)
         return tool_error(e)
     except (ValueError, TypeError):
         return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+
+
+def discard(uploaded: list[dict]) -> None:
+    """Schon gespeicherte Dateien einer abgelehnten Anfrage wieder von der Platte nehmen."""
+    for f in uploaded:
+        files.remove(f["stored"])
 
 
 async def save_uploads(form) -> list[dict]:
@@ -1179,46 +1211,37 @@ async def save_uploads(form) -> list[dict]:
             if upload.size or upload.filename:  # ein leeres Dateifeld ohne Auswahl übergehen
                 saved.append(await asyncio.to_thread(files.save, upload.filename or "", upload.file))
     except drops.FileError as e:
-        for f in saved:
-            files.remove(f["stored"])
-        raise ToolError(str(e))
+        discard(saved)
+        raise ToolError(str(e)) from None
     return saved
 
 
 @mcp.custom_route("/api/drops/{drop_id:int}/files", methods=["POST"])
+@writes
 async def api_drop_files(request: Request) -> Response:
     """Weitere Anhänge an einen Drop – die Oberfläche lädt große Mengen in Portionen hoch."""
-    if denied := guard(request):
-        return denied
-    drop_id = request.path_params["drop_id"]
-    uploaded: list[dict] = []
-    try:
-        drop = require_drop(drop_id)
-        uploaded = await save_uploads(await request.form())
-        if not uploaded:
-            raise ToolError("Keine Datei dabei")
-        if len(drop["files"]) + len(uploaded) > drops.MAX_FILES_PER_DROP:
-            raise ToolError(f"Höchstens {drops.MAX_FILES_PER_DROP} Anhänge je Drop")
-        store.add_files(drop_id, uploaded, now_iso())
-        return JSONResponse(store.get_drop(drop_id))
-    except ToolError as e:
-        for f in uploaded:
-            files.remove(f["stored"])
-        return tool_error(e)
+    drop = require_drop(request.path_params["drop_id"])
+    uploaded = await save_uploads(await request.form())
+    if not uploaded:
+        raise ToolError("Keine Datei dabei")
+    if len(drop["files"]) + len(uploaded) > drops.MAX_FILES_PER_DROP:
+        discard(uploaded)
+        raise ToolError(f"Höchstens {drops.MAX_FILES_PER_DROP} Anhänge je Drop")
+    store.add_files(drop["id"], uploaded, now_iso())
+    return JSONResponse(store.get_drop(drop["id"]))
 
 
 @mcp.custom_route("/files/{file_id:int}", methods=["GET"])
 @mcp.custom_route("/files/{file_id:int}/thumb", methods=["GET"])
+@signed_in
 async def drop_file(request: Request) -> Response:
     """Anhänge nur mit Anmeldung. Fotos und PDFs werden angezeigt, alles andere nur heruntergeladen."""
-    if not logged_in(request):
-        return Response(status_code=401)
     f = store.get_file(request.path_params["file_id"])
     thumb = request.url.path.endswith("/thumb")
     if f is None or (thumb and f["kind"] == "file") or not (path := files.path(f["stored"], thumb)).is_file():
         return Response(status_code=404)
     disposition = "inline" if f["kind"] in ("image", "pdf") else "attachment"
-    headers = {"Cache-Control": "private, max-age=31536000, immutable",
+    headers = {"Cache-Control": PRIVATE_FOREVER,
                "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(f['name'])}"}
     if f["kind"] != "pdf":  # der PDF-Betrachter des Browsers verträgt keine Sandbox
         headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
@@ -1226,22 +1249,20 @@ async def drop_file(request: Request) -> Response:
 
 
 @mcp.custom_route("/drops/{drop_id:int}/link.jpg", methods=["GET"])
+@signed_in
 async def link_image(request: Request) -> Response:
-    if not logged_in(request):
-        return Response(status_code=401)
     drop = store.get_drop(request.path_params["drop_id"], internal=True)
     stored = ((drop or {}).get("link") or {}).get("image")
     if not stored or not (path := files.path(stored)).is_file():
         return Response(status_code=404)
     # Die Adresse enthält den Zeitpunkt der Vorschau (?v=…), daher darf lange gecacht werden
     return FileResponse(path, media_type="image/jpeg", headers={
-        "Cache-Control": "private, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; sandbox"})
+        "Cache-Control": PRIVATE_FOREVER, "Content-Security-Policy": "default-src 'none'; sandbox"})
 
 
 @mcp.custom_route("/api/files/{file_id:int}", methods=["DELETE"])
+@writes
 async def api_file(request: Request) -> Response:
-    if denied := guard(request):
-        return denied
     f = store.get_file(request.path_params["file_id"])
     if f is None:
         return JSONResponse({"error": "Datei existiert nicht"}, status_code=404)
@@ -1254,83 +1275,59 @@ async def api_file(request: Request) -> Response:
 
 
 @mcp.custom_route("/api/drops/{drop_id:int}", methods=["PATCH", "DELETE"])
+@writes
 async def api_drop(request: Request) -> Response:
-    if denied := guard(request):
-        return denied
     drop_id = request.path_params["drop_id"]
-    try:
-        if request.method == "DELETE":
-            delete_drops([drop_id])
-            return Response(status_code=204)
-        return JSONResponse(update_drop(drop_id, **drop_body(await request.json(), DROP_EDITABLE)))
-    except ToolError as e:
-        return tool_error(e)
-    except (ValueError, TypeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
-
-
-@mcp.custom_route("/api/drops/import", methods=["POST"])
-async def api_drops_import(request: Request) -> Response:
-    """{"text": …, "preview": true} teilt eingefügten Text in Drops und zeigt sie (mit Verweisen auf Anhänge);
-    {"drops": [{text, created_at}, …]} legt die in der Vorschau ausgewählten an. Drops mit Anhängen lädt
-    die Oberfläche einzeln über /api/drops hoch."""
-    if denied := guard(request):
-        return denied
-    try:
-        body = await request.json()
-        if body.get("preview"):
-            parts = drops.split_import(str(body.get("text") or ""), TZ)
-            if not parts:
-                return JSONResponse({"error": "Im Text wurde nichts gefunden."}, status_code=400)
-            for part in parts:
-                # Schon importiert? Unvollständig (Anhänge fehlen) heißt: die Oberfläche ersetzt ihn
-                for found in store.imported_at(part["created_at"]) if part.get("created_at") else []:
-                    if found["text"].split("\n(Anhang fehlt")[0] == part["text"]:
-                        complete = len(found["files"]) >= len(part.get("attachments", [])) and "(Anhang fehlt" not in found["text"]
-                        part["existing"] = {"id": found["id"], "complete": complete}
-                        break
-            return JSONResponse({"count": len(parts), "dated": sum("created_at" in p for p in parts), "drops": parts})
-        rows = body.get("drops")
-        if not isinstance(rows, list) or not 0 < len(rows) <= drops.MAX_IMPORT:
-            raise ToolError(f"drops muss eine Liste mit 1 bis {drops.MAX_IMPORT} Einträgen sein")
-        clean = []
-        for row in rows:
-            if not isinstance(row, dict) or not isinstance(row.get("text"), str):
-                raise ToolError("Jeder Drop braucht einen Text")
-            fields = {"text": check_drop_text(row["text"]), "source": "import"}
-            if isinstance(row.get("created_at"), str) and row["created_at"]:
-                fields["created_at"] = check_stamp(row["created_at"])
-            clean.append(fields)
-    except ToolError as e:
-        return tool_error(e)
-    except (ValueError, AttributeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
-    created = store.insert_drops(clean, now_iso())
-    sorter.kick()
-    return JSONResponse({"count": len(created)})
+    if request.method == "DELETE":
+        delete_drops([drop_id])
+        return Response(status_code=204)
+    return JSONResponse(update_drop(drop_id, **drop_body(await request.json(), DROP_EDITABLE)))
 
 
 @mcp.custom_route("/api/drops/sort", methods=["POST"])
+@writes
 async def api_drops_sort(request: Request) -> Response:
     """Einsortieren erneut anstoßen, z. B. nach einem Fehler beim Anbieter."""
-    if denied := guard(request):
-        return denied
     sorter.kick()
     return JSONResponse({"ok": True})
 
 
+@mcp.custom_route("/api/drops/hints", methods=["POST"])
+@writes
+async def api_drop_hints(request: Request) -> Response:
+    """{"text": …} – Hinweise des Nutzers, die die KI beim Einsortieren mitbekommt."""
+    text = (await json_object(request)).get("text")
+    if not isinstance(text, str) or len(text) > drops.MAX_HINTS:
+        return JSONResponse({"error": f"Höchstens {drops.MAX_HINTS} Zeichen"}, status_code=400)
+    store.set_setting("drop_hints", text.strip())
+    store.touch_settings()
+    return JSONResponse({"hints": drops.hints(store)})
+
+
+@mcp.custom_route("/api/drops/resort", methods=["POST"])
+@writes
+async def api_drops_resort(request: Request) -> Response:
+    """Alle nicht archivierten Drops neu einsortieren: Kategorie und Tags werden verworfen, Links neu
+    angeschaut (für den Seitentext). Überschriften bleiben."""
+    if not agent.ready():
+        return JSONResponse({"error": "Der KI-Assistent ist nicht eingerichtet."}, status_code=400)
+    for d in store.all_drops():
+        if not d["archived"] and d["link"] and d["link"]["image"]:
+            forget_link(d["id"])
+    count = store.update_drops_where("archived = 0", [], {"category": None, "suggestion": None, "tags": "[]",
+                                                          "sorted_at": None, "link": None, "link_at": None}, now_iso())
+    sorter.kick()
+    return JSONResponse({"count": count})
+
+
 @mcp.custom_route("/api/drop-categories/{action:str}", methods=["POST"])
+@writes
 async def api_drop_categories(request: Request) -> Response:
     """add, rename (in eine vorhandene = zusammenführen), delete (Drops werden neu einsortiert),
     accept und reject (Vorschlag der KI)."""
-    if denied := guard(request):
-        return denied
     action = request.path_params["action"]
-    try:
-        body = await request.json()
-        name, new_name = drops.clean_category(str(body.get("name") or "")), drops.clean_category(str(body.get("new_name") or ""))
-    except (ValueError, AttributeError):
-        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    body = await json_object(request)
+    name, new_name = drops.clean_category(str(body.get("name") or "")), drops.clean_category(str(body.get("new_name") or ""))
     if not name:
         return JSONResponse({"error": "Name fehlt"}, status_code=400)
     names, existing, now = drops.categories(store), drops.find_category(store, name), now_iso()
@@ -1369,10 +1366,9 @@ async def api_drop_categories(request: Request) -> Response:
 
 
 @mcp.custom_route("/api/drops/token", methods=["POST", "DELETE"])
+@writes
 async def api_drop_token(request: Request) -> Response:
     """Ablage-Token für Kurzbefehle und Skripte: wird nur einmal angezeigt, gespeichert ist nur sein Hash."""
-    if denied := guard(request):
-        return denied
     token = None if request.method == "DELETE" else "drop_" + secrets.token_urlsafe(24)
     store.set_setting("drop_token_hash", token_hash(token) if token else "")
     store.touch_settings()
@@ -1424,16 +1420,14 @@ async def oauth_login(request: Request) -> Response:
 
 
 @mcp.custom_route("/api/security", methods=["GET"])
+@signed_in
 async def api_security(request: Request) -> Response:
-    if not logged_in(request):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
     return JSONResponse({"two_factor": auth.two_factor_enabled(), "recovery_left": auth.recovery_left()})
 
 
 @mcp.custom_route("/api/security/{action:str}", methods=["POST"])
+@writes
 async def api_security_action(request: Request) -> Response:
-    if denied := guard(request):
-        return denied
     action = request.path_params["action"]
     try:
         code = str((await request.json()).get("code", ""))
@@ -1490,35 +1484,30 @@ async def icons(request: Request) -> Response:
     return FileResponse(path, headers={"Cache-Control": "public, max-age=604800"})
 
 
-@mcp.custom_route("/api/push", methods=["GET", "POST", "DELETE"])
+@mcp.custom_route("/api/push", methods=["GET"])
+@signed_in
+async def api_push_key(request: Request) -> Response:
+    return JSONResponse({"publicKey": push.public_key})
+
+
+@mcp.custom_route("/api/push", methods=["POST", "DELETE"])
+@writes
 async def api_push(request: Request) -> Response:
-    """GET: Public Key, POST: Abo speichern, DELETE: Abo entfernen."""
-    if not logged_in(request):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
-    if request.method == "GET":
-        return JSONResponse({"publicKey": push.public_key})
-    if not same_origin(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-    try:
-        body = await request.json()
-        endpoint = body["endpoint"]
-        if request.method == "DELETE":
-            store.delete_subscription(endpoint)
-            return Response(status_code=204)
-        if not str(endpoint).startswith("https://"):
-            raise ValueError
-        store.add_subscription(endpoint, body["keys"]["p256dh"], body["keys"]["auth"], request.headers.get("user-agent"))
-        return JSONResponse({"ok": True})
-    except (KeyError, TypeError, ValueError):
-        return JSONResponse({"error": "Ungültiges Abo"}, status_code=400)
+    """POST: Abo speichern, DELETE: Abo entfernen."""
+    body = await json_object(request)
+    endpoint = body["endpoint"]
+    if request.method == "DELETE":
+        store.delete_subscription(endpoint)
+        return Response(status_code=204)
+    if not str(endpoint).startswith("https://"):
+        raise ToolError("Ungültiges Abo")
+    store.add_subscription(endpoint, body["keys"]["p256dh"], body["keys"]["auth"], request.headers.get("user-agent"))
+    return JSONResponse({"ok": True})
 
 
 @mcp.custom_route("/api/push/test", methods=["POST"])
+@writes
 async def api_push_test(request: Request) -> Response:
-    if not logged_in(request):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
-    if not same_origin(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
     sent = await push.send("Benachrichtigungen aktiv", "So sehen deine Erinnerungen aus.", tag="test")
     return JSONResponse({"sent": sent})
 
@@ -1549,29 +1538,54 @@ if PUBLIC_URL.startswith("https://"):
     SECURITY_HEADERS["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
 
+class TooLarge(Exception):
+    """Der Anfragekörper überschreitet das Limit."""
+
+
 class SecurityHeaders:
-    """Reine ASGI-Middleware (bricht Streams wie SSE nicht auf) für Sicherheits-Header auf allen Antworten."""
+    """Reine ASGI-Middleware (bricht Streams wie SSE nicht auf): Sicherheits-Header auf allen Antworten und
+    ein Größenlimit für Anfragen."""
 
     def __init__(self, app_):
         self.app = app_
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
-            return await self.app(scope, receive, send)
+            await self.app(scope, receive, send)
+            return
         length = dict(scope["headers"]).get(b"content-length", b"0")
         limit = MAX_UPLOAD if UPLOAD_PATH.fullmatch(scope["path"]) else MAX_BODY
         if length.isdigit() and int(length) > limit:
-            response = Response("Anfrage zu groß", status_code=413)
-            return await response(scope, receive, send)
+            await Response("Anfrage zu groß", status_code=413)(scope, receive, send)
+            return
+        received = 0
+
+        async def counted_receive():
+            # Ohne Content-Length (chunked, HTTP/2) greift die Prüfung oben nicht – also mitzählen
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    raise TooLarge
+            return message
+
+        started = False
 
         async def send_with_headers(message):
+            nonlocal started
             if message["type"] == "http.response.start":
+                started = True
                 headers = MutableHeaders(scope=message)
                 for key, value in SECURITY_HEADERS.items():
                     headers.setdefault(key, value)
             await send(message)
 
-        await self.app(scope, receive, send_with_headers)
+        try:
+            await self.app(scope, counted_receive, send_with_headers)
+        except TooLarge:
+            if not started:
+                await Response("Anfrage zu groß", status_code=413)(scope, receive, send)
 
 
 app.add_middleware(SecurityHeaders)

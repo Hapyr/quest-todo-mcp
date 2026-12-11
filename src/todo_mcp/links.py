@@ -18,6 +18,7 @@ import httpx
 TIMEOUT = 8.0
 MAX_HTML = 768 * 1024  # die Meta-Tags stehen im <head>, der Rest interessiert nicht
 MAX_IMAGE = 8 * 1024 * 1024
+EXCERPT = 1500  # Zeichen Seitentext für die KI
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Ablage-Linkvorschau)", "Accept-Language": "de,en;q=0.8"}
 URL = re.compile(r"https?://[^\s<>\"']+")
 
@@ -49,14 +50,14 @@ async def _get(client: httpx.AsyncClient, url: str, limit: int, partial: bool = 
                 continue
             if res.status_code != 200:
                 return None
-            body = b""
+            body = bytearray()
             async for chunk in res.aiter_bytes():
                 body += chunk
                 if len(body) > limit:
                     if not partial:
                         return None
                     break
-            return res.headers, body[:limit], url
+            return res.headers, bytes(body[:limit]), url
     return None
 
 
@@ -66,9 +67,21 @@ class _Meta(HTMLParser):
         self.meta: dict[str, str] = {}
         self.title = ""
         self._in_title = False
+        self.text: list[str] = []  # sichtbarer Text der Seite, für das Einsortieren
+        self.main: list[str] = []  # nur der Hauptteil (<main>/<article>), ohne Menüs und Warenkorb
+        self._text_len = self._main_len = 0
+        self._skip = self._main = 0
+
+    SKIP = frozenset({"script", "style", "noscript", "svg", "nav", "header", "footer", "form", "button", "select",
+                      "template", "aside", "dialog"})
+    MAIN = frozenset({"main", "article"})
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag in self.SKIP:
+            self._skip += 1
+        if tag in self.MAIN:
+            self._main += 1
         if tag == "meta":
             key = (a.get("property") or a.get("name") or "").lower()
             if key and a.get("content") and key not in self.meta:
@@ -78,10 +91,21 @@ class _Meta(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+        if tag in self.MAIN and self._main:
+            self._main -= 1
 
     def handle_data(self, data):
         if self._in_title and len(self.title) < 300:
             self.title += data
+        elif not self._skip and len(piece := data.strip()) > 1:
+            if self._main and self._main_len < 6000:
+                self.main.append(piece)
+                self._main_len += len(piece)
+            if self._text_len < 6000:
+                self.text.append(piece)
+                self._text_len += len(piece)
 
 
 def _clean(text: str | None, limit: int) -> str | None:
@@ -89,11 +113,29 @@ def _clean(text: str | None, limit: int) -> str | None:
     return text[:limit] or None
 
 
+def _read_html(headers: httpx.Headers, body: bytes, base: str) -> tuple[str | None, str | None, str | None, str | None, str]:
+    """(Titel, Beschreibung, Seitenname, Bildadresse, Textanfang) einer HTML-Seite."""
+    charset = re.search(r"charset=([\w-]+)", headers.get("content-type", ""))
+    try:
+        text = body.decode(charset.group(1) if charset else "utf-8", errors="replace")
+    except LookupError:
+        text = body.decode("utf-8", errors="replace")
+    parser = _Meta()
+    parser.feed(text)  # HTMLParser ist nachsichtig: kaputtes HTML liefert eben weniger
+    m = parser.meta
+    image = m.get("og:image") or m.get("og:image:url") or m.get("twitter:image")
+    return (m.get("og:title") or m.get("twitter:title") or parser.title,
+            m.get("og:description") or m.get("twitter:description") or m.get("description"),
+            m.get("og:site_name"), urljoin(base, image) if image else None,
+            " ".join(parser.main if parser._main_len >= 200 else parser.text))
+
+
 async def fetch_preview(url: str) -> dict | None:
-    """{url, title, description, site, image_bytes} oder None, wenn die Seite nichts hergibt."""
+    """{url, title, description, site, excerpt, image_bytes} oder None, wenn die Seite nichts hergibt.
+    excerpt ist der Textanfang der Seite – nur für die KI beim Einsortieren."""
     host = (urlparse(url).hostname or "").removeprefix("www.").removeprefix("m.")
     async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False, headers=HEADERS) as client:
-        title = description = site = image_url = None
+        title = description = site = image_url = excerpt = None
         if host in ("youtube.com", "youtu.be", "music.youtube.com"):
             got = await _get(client, "https://www.youtube.com/oembed?" + urlencode({"url": url, "format": "json"}), 64 * 1024)
             if got:
@@ -108,19 +150,8 @@ async def fetch_preview(url: str) -> dict | None:
             if content_type.startswith("image/"):  # Link direkt auf ein Bild
                 image_url = final
             elif "html" in content_type:
-                charset = re.search(r"charset=([\w-]+)", content_type)
-                try:
-                    text = body.decode(charset.group(1) if charset else "utf-8", errors="replace")
-                except LookupError:
-                    text = body.decode("utf-8", errors="replace")
-                parser = _Meta()
-                parser.feed(text)  # HTMLParser ist nachsichtig: kaputtes HTML liefert eben weniger
-                m = parser.meta
-                title = m.get("og:title") or m.get("twitter:title") or parser.title
-                description = m.get("og:description") or m.get("twitter:description") or m.get("description")
-                site = m.get("og:site_name")
-                image_url = m.get("og:image") or m.get("og:image:url") or m.get("twitter:image")
-                image_url = urljoin(final, image_url) if image_url else None
+                title, description, site, image_url, excerpt = _read_html(headers, body, final)
+            del got, body  # bis zu 768 KB, die beim Bildabruf nicht mehr gebraucht werden
         image = None
         if image_url:
             got = await _get(client, image_url, MAX_IMAGE)
@@ -129,4 +160,4 @@ async def fetch_preview(url: str) -> dict | None:
     if not title and not image:
         return None
     return {"url": url, "title": _clean(title, 200), "description": _clean(description, 300),
-            "site": _clean(site, 80) or host, "image_bytes": image}
+            "site": _clean(site, 80) or host, "excerpt": _clean(excerpt, EXCERPT), "image_bytes": image}
