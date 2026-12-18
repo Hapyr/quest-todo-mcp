@@ -19,6 +19,24 @@ def _ts(iso: str) -> float:
     return datetime.fromisoformat(iso).timestamp()
 
 
+SEP = "/"  # trennt Ober- und Unterprojekt: "Gewerbe/new-move/Website"
+
+
+def split_path(raw: str | None) -> list[str]:
+    """Bestandteile eines Projektpfads, ohne leere Stücke und Leerraum ("Gewerbe / new-move/" → 2 Teile)."""
+    return [part.strip() for part in (raw or "").split(SEP) if part.strip()]
+
+
+def ancestors(path: str) -> list[str]:
+    """Der Pfad und alle Oberprojekte, oberstes zuerst: a/b/c → a, a/b, a/b/c."""
+    parts = split_path(path)
+    return [SEP.join(parts[: i + 1]) for i in range(len(parts))]
+
+
+def in_subtree(path: str | None, root: str) -> bool:
+    return bool(path) and (path == root or path.startswith(root + SEP))
+
+
 TASKS_TABLE = """
 CREATE TABLE IF NOT EXISTS tasks (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,6 +79,11 @@ CREATE TABLE IF NOT EXISTS sessions (     -- erfasste Fokuszeit
 CREATE INDEX IF NOT EXISTS idx_sessions_task ON sessions(task_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_start ON sessions(started_at);
 
+CREATE TABLE IF NOT EXISTS projects (     -- Projekte als Pfad, Unterprojekte mit / getrennt ("Gewerbe/new-move")
+    path       TEXT PRIMARY KEY COLLATE NOCASE,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS drops (        -- Ablage: Notizen an mich, automatisch einsortiert
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     text       TEXT NOT NULL,
@@ -92,6 +115,12 @@ CREATE TABLE IF NOT EXISTS drop_files (   -- Anhänge: Fotos, PDFs und andere Da
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_drop_files_drop ON drop_files(drop_id);
+CREATE TABLE IF NOT EXISTS drop_tasks (   -- Ablage ↔ Aufgaben: ein Drop kann zu mehreren Aufgaben gehören
+    drop_id INTEGER NOT NULL,
+    task_id INTEGER NOT NULL,
+    PRIMARY KEY (drop_id, task_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_drop_tasks_task ON drop_tasks(task_id);
 
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -147,15 +176,26 @@ class Store:
         self._migrate_deferred()
         # Quest-Zuordnung und geplanter Tag kamen später dazu
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(tasks)")}
-        for col in ("quest_id INTEGER", "plan_date TEXT"):
+        for col in ("quest_id INTEGER", "plan_date TEXT", "plan_order REAL"):
             if col.split()[0] not in cols:
                 self._conn.execute(f"ALTER TABLE tasks ADD COLUMN {col}")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_plan ON tasks(plan_date)")
         # Linkvorschau kam nach der Ablage dazu
         cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(drops)")}
-        for col in ("link TEXT", "link_at TEXT"):
+        # Das Projekt kam mit den verschachtelten Projekten dazu
+        for col in ("link TEXT", "link_at TEXT", "project TEXT"):
             if col.split()[0] not in cols:
                 self._conn.execute(f"ALTER TABLE drops ADD COLUMN {col}")
+        if "task_id" in cols:  # Zwischenstand mit nur einer Aufgabe je Drop: in die Verknüpfungstabelle übernehmen
+            self._conn.execute("INSERT OR IGNORE INTO drop_tasks SELECT id, task_id FROM drops WHERE task_id IS NOT NULL")
+            self._conn.execute("DROP INDEX IF EXISTS idx_drops_task")
+            self._conn.execute("ALTER TABLE drops DROP COLUMN task_id")
+        # Projekte standen früher nur an den Aufgaben; jedes (samt Oberprojekten) ins Verzeichnis übernehmen
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        for (project,) in self._conn.execute("""SELECT project FROM tasks WHERE project IS NOT NULL
+                                                 UNION SELECT project FROM drops WHERE project IS NOT NULL""").fetchall():
+            for path in ancestors(project):
+                self._conn.execute("INSERT OR IGNORE INTO projects VALUES (?, ?)", (path, stamp))
 
     def _migrate_deferred(self) -> None:
         """Ältere Datenbanken kennen den Status 'deferred' nicht. SQLite kann einen CHECK-Constraint
@@ -187,7 +227,7 @@ class Store:
         self._x("UPDATE meta SET value = value + 1 WHERE key = 'version'")
 
     def _changed(self, kind: str, *ids: int | None) -> None:
-        """Version hochzählen und Beobachter informieren. kind: tasks, quests, sessions, drops oder settings."""
+        """Version hochzählen und Beobachter informieren. kind: tasks, quests, sessions, drops, projects oder settings."""
         self._bump()
         for listener in self.listeners:
             for ident in ids:
@@ -228,6 +268,8 @@ class Store:
         cols = ", ".join(fields)
         marks = ", ".join("?" for _ in fields)
         cur = self._x(f"INSERT INTO tasks ({cols}) VALUES ({marks})", list(fields.values()))
+        if fields.get("project"):
+            self.add_project(fields["project"], now)
         self._changed("tasks", cur.lastrowid)
         return self.get_task(cur.lastrowid)
 
@@ -242,23 +284,149 @@ class Store:
         fields["updated_at"] = now
         assignments = ", ".join(f"{k} = ?" for k in fields)
         self._x(f"UPDATE tasks SET {assignments} WHERE id = ?", [*fields.values(), task_id])
+        if fields.get("project"):
+            self.add_project(fields["project"], now)
         self._changed("tasks", task_id)
         return self.get_task(task_id)
 
+    def set_order(self, ids: list[int], now: str, move: tuple[int, str] | None = None) -> None:
+        """Reihenfolge eines Tages festlegen: ids in der gewünschten Folge. move=(id, Tag) legt dabei
+        eine Aufgabe auf diesen Tag – nur sie, damit Liegengebliebene ihr altes Plandatum behalten."""
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                for i, task_id in enumerate(ids):
+                    self._conn.execute("UPDATE tasks SET plan_order = ?, updated_at = ? WHERE id = ?", (i, now, task_id))
+                if move:
+                    self._conn.execute("UPDATE tasks SET plan_date = ? WHERE id = ?", (move[1], move[0]))
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        self._changed("tasks", *ids)
+
+    def drops_of_task(self, task_id: int) -> list[dict]:
+        return self._drops(self._q("""SELECT d.* FROM drops d JOIN drop_tasks l ON l.drop_id = d.id
+                                      WHERE l.task_id = ? ORDER BY d.id DESC""", (task_id,)))
+
+    def link_drops(self, drop_ids: list[int], task_ids: list[int], now: str, unlink: bool = False) -> list[int]:
+        """Jeden Drop mit jeder Aufgabe verknüpfen (oder die Verknüpfungen lösen); liefert die geänderten Drops."""
+        sql = ("DELETE FROM drop_tasks WHERE drop_id = ? AND task_id = ?" if unlink
+               else "INSERT OR IGNORE INTO drop_tasks VALUES (?, ?)")
+        changed: set[int] = set()
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                for drop_id in drop_ids:
+                    for task_id in task_ids:
+                        if self._conn.execute(sql, (drop_id, task_id)).rowcount:
+                            changed.add(drop_id)
+                for drop_id in changed:
+                    self._conn.execute("UPDATE drops SET updated_at = ? WHERE id = ?", (now, drop_id))
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        self._changed("drops", *changed)
+        return sorted(changed)
+
+    def set_drop_tasks(self, drop_id: int, task_ids: list[int], now: str) -> None:
+        """Verknüpfungen eines Drops ersetzen."""
+        current = {r["task_id"] for r in self._q("SELECT task_id FROM drop_tasks WHERE drop_id = ?", (drop_id,))}
+        self.link_drops([drop_id], [t for t in task_ids if t not in current], now)
+        self.link_drops([drop_id], [t for t in current if t not in task_ids], now, unlink=True)
+
     def delete_task(self, task_id: int) -> bool:
         sessions = [r["id"] for r in self._q("SELECT id FROM sessions WHERE task_id = ?", (task_id,))]
+        linked = [r["drop_id"] for r in self._q("SELECT drop_id FROM drop_tasks WHERE task_id = ?", (task_id,))]
         deleted = self._x("DELETE FROM tasks WHERE id = ?", (task_id,)).rowcount > 0
         self._x("DELETE FROM sessions WHERE task_id = ?", (task_id,))
+        self._x("DELETE FROM drop_tasks WHERE task_id = ?", (task_id,))  # Drops bleiben, nur die Verknüpfung geht
+        self._changed("drops", *linked)
         self._changed("sessions", *sessions)
         self._changed("tasks", task_id)
         return deleted
 
+    # --- Projekte -----------------------------------------------------------
+    # Eine Aufgabe trägt ihr Projekt als Pfad. Das Verzeichnis (Tabelle projects) hält zusätzlich jedes
+    # Projekt samt Oberprojekten fest, damit leere Projekte bestehen bleiben, bis man sie löscht.
+
+    def project_paths(self) -> list[str]:
+        """Alle Projekte als Pfade, alphabetisch – Unterprojekte direkt unter ihrem Oberprojekt."""
+        rows = self._q("""SELECT path FROM projects UNION ALL SELECT DISTINCT project FROM tasks WHERE project IS NOT NULL
+                          UNION ALL SELECT DISTINCT project FROM drops WHERE project IS NOT NULL""")
+        seen: dict[str, str] = {}
+        for r in rows:
+            for path in ancestors(r[0]):
+                seen.setdefault(path.casefold(), path)
+        return sorted(seen.values(), key=lambda p: [part.casefold() for part in split_path(p)])
+
     def projects(self) -> list[dict]:
-        rows = self._q(
+        """Projekte mit Anzahl eigener Aufgaben (ohne die der Unterprojekte)."""
+        counts = {r["project"]: dict(r) for r in self._q(
             """SELECT project, COUNT(*) AS total, SUM(status IN ('todo', 'doing')) AS open
-               FROM tasks WHERE project IS NOT NULL GROUP BY project ORDER BY project"""
-        )
-        return [dict(r) for r in rows]
+               FROM tasks WHERE project IS NOT NULL GROUP BY project""")}
+        return [counts.get(p, {"project": p, "total": 0, "open": 0}) for p in self.project_paths()]
+
+    def canonical_project(self, raw: str | None) -> str | None:
+        """Pfad säubern und die Schreibweise vorhandener Projekte übernehmen ("gewerbe/neu" → "Gewerbe/neu")."""
+        known = {p.casefold(): p for p in self.project_paths()}
+        path = ""
+        for part in split_path(raw):
+            path = f"{path}{SEP}{part}" if path else part
+            path = known.get(path.casefold(), path)
+        return path or None
+
+    def add_project(self, path: str, now: str) -> None:
+        """Legt das Projekt und fehlende Oberprojekte an; Vorhandenes bleibt, wie es ist."""
+        added = 0
+        for p in ancestors(path):
+            added += self._x("INSERT OR IGNORE INTO projects VALUES (?, ?)", (p, now)).rowcount
+        if added:
+            self._changed("projects", None)
+
+    # Teilbaum root: das Projekt selbst und alles darunter. substr statt LIKE, damit % und _ im Namen nichts anrichten.
+    SUBTREE = "({col} = ? OR substr({col}, 1, ?) = ?)"
+
+    def _subtree(self, col: str, root: str) -> tuple[str, tuple]:
+        return self.SUBTREE.format(col=col), (root, len(root) + 1, root + SEP)
+
+    def _projects_tx(self, root: str, remove: list[str], add: list[str], task_sql: str, task_args: tuple, now: str) -> list[int]:
+        """Verzeichnis, Aufgaben und Drops im Teilbaum root in einer Transaktion ändern: ganz oder gar nicht.
+        task_sql ist der SET-Teil für das Projekt; liefert die IDs der geänderten Aufgaben."""
+        cond, args = self._subtree("project", root)
+        with self._lock:  # über die ganze Transaktion, damit nichts anderes dazwischenschreibt
+            self._conn.execute("BEGIN")
+            try:
+                for p in remove:
+                    self._conn.execute("DELETE FROM projects WHERE path = ?", (p,))
+                for p in add:
+                    self._conn.execute("INSERT OR IGNORE INTO projects VALUES (?, ?)", (p, now))
+                ids = [r["id"] for r in self._conn.execute(f"SELECT id FROM tasks WHERE {cond}", args)]
+                self._conn.execute(f"UPDATE tasks SET {task_sql}, updated_at = ? WHERE {cond}", (*task_args, now, *args))
+                drop_ids = [r["id"] for r in self._conn.execute(f"SELECT id FROM drops WHERE {cond}", args)]
+                self._conn.execute(f"UPDATE drops SET {task_sql}, updated_at = ? WHERE {cond}", (*task_args, now, *args))
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        self._changed("tasks", *ids)
+        self._changed("drops", *drop_ids)
+        self._changed("projects", None)
+        return ids
+
+    def rename_project(self, old: str, new: str, now: str) -> list[int]:
+        """Benennt um oder verschiebt (anderer Pfad) samt Unterprojekten und Aufgaben. Gibt es das Ziel
+        schon, wird zusammengeführt."""
+        paths = [p for p in self.project_paths() if in_subtree(p, old)]
+        add = [*ancestors(new), *(new + p[len(old):] for p in paths)]
+        return self._projects_tx(old, paths, add, "project = ? || substr(project, ?)", (new, len(old) + 1), now)
+
+    def delete_project(self, path: str, now: str) -> list[int]:
+        """Löscht das Projekt samt Unterprojekten. Die Aufgaben bleiben und landen im Oberprojekt
+        (bei einem obersten Projekt: ohne Projekt)."""
+        paths = [p for p in self.project_paths() if in_subtree(p, path)]
+        return self._projects_tx(path, paths, [], "project = ?", (SEP.join(split_path(path)[:-1]) or None,), now)
 
     def tags(self) -> list[dict]:
         rows = self._q(
@@ -321,7 +489,7 @@ class Store:
             if d["link"] and not internal:  # Speichername des Vorschaubilds bleibt auf dem Server
                 d["link"]["image"] = bool(d["link"].get("image"))
                 d["link"].pop("excerpt", None)
-            d["files"] = []
+            d["files"], d["task_ids"] = [], []
             out.append(d)
         if out:
             by_id = {d["id"]: d for d in out}
@@ -330,6 +498,10 @@ class Store:
             for f in self._q(sql, list(by_id) if marks else []):
                 if f["drop_id"] in by_id:
                     by_id[f["drop_id"]]["files"].append(dict(f) if internal else {k: f[k] for k in self.FILE_FIELDS})
+            sql = "SELECT * FROM drop_tasks" + (f" WHERE drop_id IN ({marks})" if marks else "") + " ORDER BY task_id"
+            for link in self._q(sql, list(by_id) if marks else []):
+                if link["drop_id"] in by_id:
+                    by_id[link["drop_id"]]["task_ids"].append(link["task_id"])
         return out
 
     def get_drop(self, drop_id: int, internal: bool = False) -> dict | None:
@@ -382,6 +554,8 @@ class Store:
             cols = ", ".join(fields)
             marks = ", ".join("?" for _ in fields)
             ids.append(self._x(f"INSERT INTO drops ({cols}) VALUES ({marks})", list(fields.values())).lastrowid)
+            if fields.get("project"):
+                self.add_project(fields["project"], now)
         self._changed("drops", *ids)
         return [self.get_drop(i) for i in ids]
 
@@ -393,6 +567,8 @@ class Store:
         fields["updated_at"] = now
         assignments = ", ".join(f"{k} = ?" for k in fields)
         self._x(f"UPDATE drops SET {assignments} WHERE id = ?", [*fields.values(), drop_id])
+        if fields.get("project"):
+            self.add_project(fields["project"], now)
         self._changed("drops", drop_id)
         return self.get_drop(drop_id)
 
@@ -409,6 +585,7 @@ class Store:
         """Löscht Drop samt Anhängen; liefert deren Speichernamen zum Entfernen von der Platte."""
         stored = [r["stored"] for r in self._q("SELECT stored FROM drop_files WHERE drop_id = ?", (drop_id,))]
         self._x("DELETE FROM drop_files WHERE drop_id = ?", (drop_id,))
+        self._x("DELETE FROM drop_tasks WHERE drop_id = ?", (drop_id,))
         self._x("DELETE FROM drops WHERE id = ?", (drop_id,))
         self._changed("drops", drop_id)
         return stored

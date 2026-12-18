@@ -33,12 +33,24 @@ Angelehnt an [Quest](https://quest.app): Ziele → Aufgaben im Tagesplan → erf
   zählt als Quest-Zeit. Quests legt man in der Weboberfläche oder über Claude an.
 - **Planen:** Aufgaben per Ziehen auf Wochentage verteilen (`plan_date`, ohne Uhrzeit, unabhängig von
   der Fälligkeit). Offene Aufgaben aus vergangenen Tagen rutschen automatisch auf heute.
+- **Reihenfolge des Tages:** In Heute und Planen zieht man Aufgaben an ihren Platz; die Linie zeigt, wo sie
+  landen. Gespeichert als `plan_order`, unabhängig von der Priorität. Neu eingeplante Aufgaben stehen
+  hinten, bis man umsortiert; wer eine Aufgabe auf einen anderen Tag legt, beginnt dort neu. Über MCP:
+  `order_day`, und `overview` liefert `planned_today` in dieser Reihenfolge.
 - **Heute:** der Tagesplan, getrennt in Quest-Arbeit und Sonstiges, mit Play-Knopf je Aufgabe,
   Vorschlägen (fällig oder in Arbeit) und einer Zeitleiste der heute erfassten Zeit.
-- **Fokus:** Vollbild-Stoppuhr für eine Aufgabe, Pause, Erledigt, Notizen und schneller Wechsel zu
+- **Detailblatt:** Aufgabe und Drop öffnen im selben Aufbau – Titel, Eigenschaften als Zeilen (Projekt über
+  den Projekt-Picker), Inhalt, Verknüpftes; am Handy als Vollbild. In der Aufgabe stehen Notizen und die
+  verknüpften Drops gemeinsam unter „Notizen & Material“.
+- **Fokus:** Vollbild-Stoppuhr für eine Aufgabe (Play-Knopf oder Fokus-Icon im Detailblatt; oben in der
+  Kopfzeile erscheint nur der laufende Timer), Pause, Erledigt, Notizen und schneller Wechsel zu
   anderen Aufgaben des Tages (Leertaste startet/pausiert). Es läuft immer höchstens ein Timer; er läuft
   auf dem Server weiter, auch wenn die Seite geschlossen ist. Sitzungen unter 10 Sekunden werden verworfen.
-- **Kalender → Woche:** erfasste Zeit als Wochenraster; Einträge nachtragen, korrigieren, löschen.
+- **Kalender:** Umschalter *Geplant / Fällig / Beides*. Bei „Beides“ steht der geplante Tag gefüllt, die
+  Frist umrandet mit Fähnchen; fallen beide auf denselben Tag, erscheint die Aufgabe nur einmal.
+  Überfahren hebt das Gegenstück hervor, Ziehen verschiebt genau den gezogenen Termin.
+- **Kalender → Woche:** oben die Aufgaben je Tag (am Handy als Striche, darunter als Liste), darunter die
+  erfasste Zeit als Wochenraster; Einträge nachtragen, korrigieren, löschen.
 - **Rückblick:** Quest-Zeit gegenüber dem Wochenziel (Standard 20 h, anklickbar), Tagesschnitt,
   Quest-Anteil, Zeit pro Tag und Quest sowie die letzten 12 Wochen.
 
@@ -46,11 +58,31 @@ Status: Offen (`todo`), In Arbeit (`doing`), Zurückgestellt (`deferred`), Erled
 Zurückgestellte Aufgaben ruhen: Sie fehlen im Überblick und in der Standardsuche, lösen keine
 Erinnerungen aus und stehen in der Liste eingeklappt unter „Zurückgestellt“.
 
+## Projekte
+
+Projekte lassen sich beliebig tief verschachteln. Eine Aufgabe trägt ihr Projekt als Pfad, Unterprojekte
+mit „/“ getrennt: `Gewerbe/new-move/Website`.
+
+- **Umschalter** oben neben dem Ansichtstitel (Taste `P`): Suche und Baum in einem. Tippen filtert,
+  Enter wählt. Gibt es den Namen noch nicht, legt Enter ihn an, mit „/“ als Unterprojekt; fehlende
+  Oberprojekte entstehen mit. Das gewählte Projekt gilt für Heute, Planen, Liste, Board, Kalender und Ablage und
+  zeigt die Unterprojekte mit. Neue Aufgaben landen dort.
+- **Bearbeiten** (Stift in der Zeile): Umbenennen, oder mit anderem Pfad verschieben, samt Unterprojekten
+  und Aufgaben. Ist das Ziel schon vergeben, werden beide zusammengeführt. **Löschen** entfernt das Projekt
+  samt Unterprojekten; die Aufgaben bleiben und landen im Oberprojekt.
+- Groß- und Kleinschreibung gleicht der Server an: Wer `gewerbe/neu` eingibt, bekommt `Gewerbe/neu`.
+  Leere Projekte bleiben bestehen, bis man sie löscht (Tabelle `projects`).
+- Über MCP: `project` bei `add_task`/`update_task` ist der Pfad; der Projektfilter von `list_tasks`
+  schließt Unterprojekte ein; `list_projects` liefert alle Pfade.
+
 ## Ablage
 
 Wie „Notiz an mich“ in Signal, nur sortiert: Ideen, Links, Buchtipps, Zitate und alles andere, was man
-sich merken will. Ansicht **Ablage** mit Schnellfeld (Enter legt ab), Filtern nach Kategorie und Tag,
-Suche, Anheften, Archiv und „Als Aufgabe anlegen“.
+sich merken will. Ansicht **Ablage** mit Schnellfeld (Enter legt ab) und darunter Ansicht (chronologisch, Kategorien,
+Tags) und einem Knopf **Optionen**. Er klappt darunter einen Bereich auf mit Text, Zeitraum, Art (Nur Text, Links, Fotos,
+Dateien), Status (Angeheftet, Ohne/Mit Aufgabe), Kategorien und Tags – alles mehrfach wählbar (in einer
+Gruppe „oder“, zwischen Gruppen „und“), dazu Kategorien verwalten, Archiv und der Stand der KI-Sortierung.
+Aktive Filter stehen als Chips über den Drops. Dazu Anheften und „Als Aufgabe anlegen“.
 
 - **Einsortieren:** Ein Drop wird sofort gespeichert; der KI-Assistent sortiert ihn im Hintergrund in eine
   Kategorie (bis zu 20 Drops pro Aufruf) und vergibt Tags, bei langen Notizen und Links auch eine
@@ -60,6 +92,16 @@ Suche, Anheften, Archiv und „Als Aufgabe anlegen“.
   Die KI bekommt neben dem Text auch die Linkvorschau und den Textanfang der verlinkten Seite und vergibt
   bis zu fünf Tags zum Thema. Unter „Kategorien“ stehen eigene **Hinweise fürs Einsortieren** (Freitext, geht
   in jeden Aufruf mit) und „Alle neu einsortieren“.
+- **Projekt & Aufgaben:** Ein Drop kann optional einem Projekt gehören und mit beliebig vielen Aufgaben
+  verknüpft sein (Tabelle `drop_tasks`). Im Drop-Dialog stehen beide als Chips: Das Projekt wählt man im
+  selben Picker wie oben in der Kopfzeile, „Mit Aufgabe verknüpfen“ öffnet ein Overlay mit Suche, wenigen
+  Vorschlägen (Projekt des Drops, heutiger Plan, zuletzt bearbeitet) und Häkchen. Umgekehrt zeigt jede
+  Aufgabe „Aus der Ablage“ mit ihren Drops und demselben Overlay zum Verknüpfen. Mehrere Drops auf einmal:
+  Häkchen beim Überfahren der Kachel (am Handy langes Drücken), dann „Projekt“ oder „Verknüpfen“ in der
+  Leiste. „Als Aufgabe anlegen“ verknüpft automatisch, ein im gewählten Projekt abgelegter Drop gehört zum
+  Projekt. Wird eine Aufgabe gelöscht, bleiben ihre Drops.
+  Über MCP: `project` und `task_ids` bei `add_drop`/`update_drop`, `link_drops` zum Verknüpfen und Lösen,
+  `list_drops(project=…, task_id=…)`; `get_task` listet die Drops.
 - **Ansichten:** chronologisch, als Buckets je Kategorie oder je Tag (am Desktop Spalten, am Handy Stapel).
 - **Erfassen:** in der App; über das Teilen-Menü von Android (installierte PWA, Web Share Target `/share`);
   per Ablage-Token (Einstellungen → Ablage), der nur Drops anlegen kann, z. B. aus einem iPhone-Kurzbefehl:
@@ -79,7 +121,7 @@ Suche, Anheften, Archiv und „Als Aufgabe anlegen“.
 
 ## Aufgaben per KI anlegen
 
-- **Neue Aufgabe** (Knopf oben, am Handy „+“ unten rechts, Taste `N`): Aufgabe in eigenen Worten
+- **Neue Aufgabe** (Knopf oben in den Aufgaben-Ansichten, am Handy „+“ unten rechts, Taste `N`): Aufgabe in eigenen Worten
   beschreiben – ein Sprachmodell füllt Titel, Beschreibung, Frist, geplanten Tag, Priorität, Projekt,
   Tags und Quest aus; mehrere Aufgaben in einer Beschreibung werden getrennt angelegt. Ohne KI wird die
   erste Zeile zum Titel. Alles lässt sich rückgängig machen.
@@ -180,7 +222,7 @@ gespeichert):
 ## MCP-Tools
 
 `overview`, `list_tasks`, `get_task`, `list_projects`, `add_task`, `update_task`, `complete_tasks`, `delete_tasks`,
-`list_quests`, `add_quest`, `update_quest`, `start_focus`, `stop_focus`, `time_report`
+`order_day`, `link_drops`, `list_quests`, `add_quest`, `update_quest`, `start_focus`, `stop_focus`, `time_report`
 
 ## Lizenz
 

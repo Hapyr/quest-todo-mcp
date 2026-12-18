@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
 <!-- Nur die verwendeten Symbole laden (wenige KB statt der ganzen Schrift). Neues Symbol? Hier alphabetisch ergänzen. -->
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=add,add_task,archive,arrow_back,arrow_forward,attach_file,auto_awesome,auto_stories,calendar_month,center_focus_strong,check,check_circle,checklist,chevron_left,chevron_right,close,content_copy,description,download,emoji_events,error,event,event_available,event_busy,expand_less,expand_more,extension,flag,folder,history,image,inbox,info,insights,lightbulb,link,logout,menu,more_time,notifications,notifications_active,notifications_off,pause,pause_circle,picture_as_pdf,pin,play_arrow,play_circle,push_pin,radio_button_unchecked,restart_alt,rocket_launch,schedule,search,search_off,sell,send,settings,shield,task_alt,timelapse,timer,tune,unarchive,upload,verified_user,view_kanban,view_week,wb_sunny&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=add,add_link,add_task,archive,arrow_back,arrow_forward,attach_file,auto_awesome,auto_stories,calendar_month,category,center_focus_strong,check,check_box,check_box_outline_blank,check_circle,checklist,chevron_left,chevron_right,close,content_copy,create_new_folder,delete,description,download,drag_indicator,edit,emoji_events,error,event,event_available,event_busy,expand_less,expand_more,extension,flag,folder,history,image,inbox,info,insights,lightbulb,link,link_off,logout,menu,more_time,notes,notifications,notifications_active,notifications_off,pause,pause_circle,picture_as_pdf,pin,play_arrow,play_circle,push_pin,radio_button_unchecked,restart_alt,rocket_launch,schedule,search,search_off,sell,send,settings,shield,task_alt,timelapse,timer,tune,unarchive,upload,verified_user,view_kanban,view_week,wb_sunny&display=block" rel="stylesheet">
 <style>
   :root {
     color-scheme: light dark;
@@ -72,6 +72,74 @@
   header { padding-bottom: 8px; }
   #view-title { white-space: nowrap; }
   #view-filter:empty { display: none; }
+  #view-filter { display: flex; align-items: center; min-width: 0; flex-shrink: 1; }
+
+  /* --- Projekt: Umschalter in der Kopfzeile und Auswahl mit Baum --- */
+  .scope {
+    height: 36px; max-width: 320px; min-width: 0; padding: 0 8px 0 12px; border: 0; border-radius: 18px; background: transparent;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); font-weight: 500; white-space: nowrap;
+  }
+  .scope:hover { background: var(--hover); color: var(--text-2); }
+  .scope .icon { font-size: 20px; }
+  .scope .tx { overflow: hidden; text-overflow: ellipsis; }
+  .scope .tx .up { opacity: .7; }
+  .scope.on { background: var(--primary-container); color: var(--on-primary-container); padding-left: 14px; }
+  .scope.on + .scope-x { margin-left: -6px; }
+  .scope-x { width: 32px; height: 32px; }
+  .scope-x .icon { font-size: 18px; }
+  dialog.proj-pop {
+    position: fixed; margin: 0; width: 340px; max-height: min(560px, calc(100vh - 96px)); border-radius: 20px;
+    display: none; flex-direction: column; overflow: hidden; box-shadow: var(--elev-2), 0 0 0 1px var(--line);
+  }
+  dialog.proj-pop[open] { display: flex; }
+  dialog.proj-pop::backdrop { background: transparent; }
+  .pp-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; height: 52px; border-bottom: 1px solid var(--divider); color: var(--text-3); flex-shrink: 0; }
+  .pp-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 15px; color: var(--text); }
+  .pp-list { overflow-y: auto; padding: 6px; scrollbar-width: thin; }
+  .pp-row {
+    display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 calc(10px + var(--depth, 0) * 20px);
+    border-radius: 10px; cursor: pointer; color: var(--text); user-select: none;
+  }
+  .pp-row:hover, .pp-row.hl { background: var(--hover); }
+  .pp-row[aria-selected="true"] { background: var(--primary-container); color: var(--on-primary-container); }
+  .pp-row .fold { width: 22px; height: 22px; margin-left: -4px; border: 0; padding: 0; border-radius: 6px; background: transparent; cursor: pointer; display: grid; place-items: center; color: var(--text-3); }
+  .pp-row .fold:hover { background: var(--hover); }
+  .pp-row .fold .icon { font-size: 18px; transition: transform .15s; }
+  .pp-row .fold.shut .icon { transform: rotate(-90deg); }
+  .pp-row .nofold { width: 18px; flex-shrink: 0; }
+  .pp-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-row .name .up { color: var(--text-3); }
+  .pp-row .n { color: var(--text-3); font-size: 12px; min-width: 18px; text-align: right; }
+  .pp-row > .icon { color: var(--text-2); font-size: 20px; }
+  .pp-row .act { display: none; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; color: var(--text-2); place-items: center; }
+  .pp-row .act .icon { font-size: 18px; }
+  .pp-row .act:hover { background: var(--hover); color: var(--text); }
+  .pp-row:hover .act, .pp-row.hl .act { display: grid; }
+  .pp-row:hover .n, .pp-row.hl .n { display: none; }
+  .pp-row.create { color: var(--primary); }
+  .pp-row.create .icon { color: var(--primary); }
+  .pp-edit { display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px calc(6px + var(--depth, 0) * 20px); }
+  .pp-edit input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 0; border-radius: 10px; outline: 2px solid var(--primary); background: var(--container-high); color: var(--text); font: inherit; }
+  .pp-edit .btn { height: 32px; padding: 0 10px; }
+  .pp-foot { padding: 8px 16px 10px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--text-3); flex-shrink: 0; }
+  .pp-empty { padding: 18px 12px; color: var(--text-3); text-align: center; }
+  /* Verknüpfen: Overlay mit Suche, Vorschlägen und Häkchen */
+  dialog.link-pop { width: min(440px, calc(100vw - 16px)); left: 0; right: 0; top: 12vh; margin: 0 auto; max-height: min(600px, 76vh); }
+  .link-pop .pp-row { height: auto; min-height: 44px; padding-top: 6px; padding-bottom: 6px; }
+  .link-pop .pp-row > .icon.box { color: var(--text-3); }
+  .link-pop .pp-row[aria-selected="true"] > .icon.box { color: var(--primary); }
+  .link-pop .pp-row.done .name { color: var(--text-3); text-decoration: line-through; }
+  .link-pop .lk-img { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
+  .link-pop .meta2 { color: var(--text-3); font-size: 12px; flex-shrink: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+  .lk-sec { font-size: 12px; color: var(--text-3); padding: 10px 10px 4px; }
+  .lk-foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px 10px 16px; border-top: 1px solid var(--divider); flex-shrink: 0; }
+  .lk-foot .grow { flex: 1; font-size: 12px; color: var(--text-3); }
+  @media (hover: none) { .lk-foot .grow .keys { display: none; } }
+  @media (hover: none) {
+    .pp-row .act { display: grid; }
+    .pp-row .n { display: none; }
+  }
+  .compose-proj { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--text-2); }
   .icon-btn.quick { display: none; }
 
   /* --- Seitenleiste --- */
@@ -93,7 +161,7 @@
   .side-item[aria-pressed="true"] { background: var(--primary-container); color: var(--on-primary-container); }
   .side-item .label { overflow: hidden; text-overflow: ellipsis; }
   .side-item .dot { margin: 0 6px; }
-  body.nav-collapsed .side-cap, body.nav-collapsed .side-item .label, body.nav-collapsed #side-projects { display: none; }
+  body.nav-collapsed .side-cap, body.nav-collapsed .side-item .label { display: none; }
   body.nav-collapsed .side-item { padding: 0; justify-content: center; }
   main { margin-left: var(--side); }
   .scrim { display: none; }
@@ -245,6 +313,47 @@
     color: var(--text); background: var(--container-high); border-left: 3px solid var(--text-3);
   }
   .pill.done { color: var(--text-3); text-decoration: line-through; }
+  .pill .icon { font-size: 12px; vertical-align: -2px; margin-right: 2px; }
+  /* Frist: umrandet statt gefüllt; Überfahren hebt das Gegenstück (geplant ↔ fällig) hervor */
+  .pill.r-due { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  .cal.linking .pill { transition: opacity .12s; }
+  .cal.linking .pill:not(.twin) { opacity: .3; }
+  .pill.twin { box-shadow: inset 0 0 0 2px var(--primary); }
+  .dot.ring { background: transparent !important; box-shadow: inset 0 0 0 1.5px var(--c); }
+  .cal-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); margin: -4px 4px 10px; }
+  .cal-legend .pill { display: inline-block; }
+  @media (hover: none) { .cal-legend .hov { display: none; } }
+  .tl-top { position: sticky; top: 0; z-index: 4; background: var(--surface); }
+  .tl-top .tl-head { position: static; }
+  .wk-tasks { display: grid; grid-template-columns: 52px repeat(var(--days), minmax(0, 1fr)); border-bottom: 1px solid var(--divider); max-height: 28vh; overflow-y: auto; }
+  .wk-label { font-size: 11px; color: var(--text-3); text-align: right; padding: 6px 8px 0 0; }
+  .wk-day { border-left: 1px solid var(--divider); padding: 4px 3px; display: flex; flex-direction: column; gap: 2px; min-width: 0; min-height: 34px; }
+  .wk-day .pill { cursor: pointer; }
+  .wk-day.is-today { background: color-mix(in srgb, var(--primary-container) 22%, transparent); }
+  .wk-list { display: none; margin-top: 16px; }
+  .wk-day.drop-target { background: var(--primary-container); box-shadow: inset 0 0 0 2px var(--primary); }
+  /* Reihenfolge: Linie zeigt, wo die gezogene Aufgabe landet */
+  .drop-before { box-shadow: inset 0 3px 0 var(--primary) !important; }
+  .drop-after { box-shadow: inset 0 -3px 0 var(--primary) !important; }
+  .row .grip { color: var(--text-3); font-size: 18px; margin: 3px -8px 0 -6px; cursor: grab; opacity: 0; transition: opacity .12s; }
+  .row:hover .grip { opacity: 1; }
+  @media (hover: none) { .row .grip { opacity: .6; } }
+  /* Ablage ↔ Aufgabe */
+  .linked-drops { margin: 4px 0 8px; }
+  .linked-drops h3 { font-size: 13px; font-weight: 500; color: var(--text-2); margin: 0 0 6px; display: flex; align-items: center; gap: 6px; }
+  .linked-drops h3 .icon { font-size: 18px; }
+  .ld { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--container); color: var(--text); text-align: left; cursor: pointer; margin-bottom: 4px; font: inherit; font-size: 14px; }
+  .ld:hover { background: var(--hover); }
+  .ld img { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
+  .ld .icon { color: var(--text-3); font-size: 20px; }
+  .ld .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ld small { color: var(--text-3); flex-shrink: 0; }
+  .ld.archived { opacity: .6; }
+  .ld-row { display: flex; align-items: center; gap: 2px; margin-bottom: 4px; }
+  .ld-row .ld { margin-bottom: 0; flex: 1; min-width: 0; width: auto; }
+  .ld-row .x { flex-shrink: 0; width: 32px; height: 32px; }
+  .ld-row .x .icon { font-size: 18px; }
+  .ld .status { font-size: 20px; }
   .pill.deferred { color: var(--text-3); font-style: italic; }
   .more { font-size: 11px; color: var(--text-2); padding: 0 6px; font-weight: 500; }
   .dots { display: none; justify-content: center; gap: 3px; flex-wrap: wrap; }
@@ -268,7 +377,7 @@
   .fields { margin: 16px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; }
   .fields dt { color: var(--text-2); display: flex; align-items: center; gap: 8px; }
   .fields dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .dlg-head .title-input {
+  .dlg-head .title-input, .sheet-head .title-input {
     flex: 1; font-family: inherit; font-size: 22px; font-weight: 400; line-height: 1.3; color: var(--text); border: 0; background: transparent;
     resize: none; padding: 6px 10px; margin: -2px 0 0 -10px; border-radius: 8px; overflow: hidden; outline: none;
   }
@@ -308,6 +417,53 @@
     background: var(--field); color: var(--text); font: inherit; font-size: 14px; resize: vertical; outline: none;
   }
   .form-error { color: var(--danger); font-size: 13px; margin: 8px 2px 0; }
+  /* Detailblatt für Aufgabe und Drop: Kopf, Eigenschaften als Zeilen, Inhalt, Verknüpftes, Fuß */
+  dialog.sheet-dlg { width: min(620px, calc(100vw - 32px)); overflow-x: hidden; }
+  .sheet { padding: 18px 22px 14px; }
+  .sheet-head { display: flex; gap: 8px; align-items: flex-start; }
+  .sheet-head .tools { display: flex; flex-shrink: 0; margin: -2px -8px 0 0; }
+  .sheet-head .tools .icon-btn[aria-pressed="true"] .icon { color: var(--primary); }
+  .props { display: grid; grid-template-columns: 124px minmax(0, 1fr); margin: 12px 0 2px; border-top: 1px solid var(--divider); }
+  .prop { display: contents; }
+  .prop > * { min-height: 44px; border-bottom: 1px solid var(--divider); display: flex; align-items: center; }
+  .pk { gap: 10px; color: var(--text-2); font-size: 14px; padding-left: 2px; }
+  .pk .icon { font-size: 19px; color: var(--text-3); }
+  .pv { gap: 4px; min-width: 0; padding: 4px 0; flex-wrap: wrap; }
+  .pv input, .pv select { border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; outline: none; min-width: 0; }
+  .pv select { cursor: pointer; max-width: 100%; }
+  .pv select option { background: var(--surface); color: var(--text); }
+  .pv input::placeholder { color: var(--text-3); }
+  .pv input:hover, .pv select:hover, .pv-btn:hover { background: var(--hover); }
+  .pv input:focus, .pv select:focus { background: var(--container-high); }
+  .pv input[name="tags"] { flex: 1; }
+  .pv-btn { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; cursor: pointer; min-width: 0; max-width: 100%; }
+  .pv-btn .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ph { color: var(--text-3); }
+  .pv .clear { width: 30px; height: 30px; margin-left: auto; color: var(--text-3); }
+  .pv .clear .icon { font-size: 17px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pills input { position: absolute; opacity: 0; pointer-events: none; }
+  .pills label > span { height: 30px; padding: 0 11px; border-radius: 15px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+  .pills label > span .icon { font-size: 16px; }
+  .pills label > span:hover { background: var(--hover); }
+  .pills input:checked + span { background: var(--primary-container); color: var(--on-primary-container); font-weight: 500; }
+  .pills input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: -2px; }
+  .sheet .notes-input { margin-top: 0; min-height: 64px; padding: 8px 2px; border-radius: 0; background: transparent; resize: none; font-size: 14.5px; line-height: 1.55; }
+  .sheet .notes-input:focus { background: transparent; }
+  .sheet > .notes-input { margin-top: 10px; }
+  .sheet .drop-input { min-height: 96px; font-size: 15px; }
+  .sheet .attachments { margin-top: 12px; }
+  .sheet .notice { margin-top: 8px; }
+  .sheet-sec { margin-top: 10px; border-top: 1px solid var(--divider); padding-top: 10px; }
+  .sheet-sec h3 { font-size: 13px; font-weight: 500; color: var(--text-2); margin: 0 0 4px; display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  .sheet-sec h3 > .icon { font-size: 18px; color: var(--text-3); }
+  .sheet-sec h3 .link-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+  .sheet-sec h3 .link-btn .icon { font-size: 16px; }
+  .mat-list:not(:empty) { margin-top: 6px; }
+  .mat-empty { font-size: 13px; color: var(--text-3); padding: 2px 2px 6px; }
+  .sheet-foot { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+  .sheet-foot .meta { flex: 1; min-width: 0; font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-foot .btn.danger { padding: 0 12px; }
   .dlg-meta { margin-top: 14px; color: var(--text-3); font-size: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .dlg-actions { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
   .dlg-actions .spacer { flex: 1; }
@@ -730,10 +886,35 @@
   .capture textarea::placeholder { color: var(--text-3); }
   .capture .send { background: var(--primary); color: var(--on-primary); }
   .capture .send:hover { background: var(--primary); box-shadow: var(--shadow); }
-  .drop-tools { display: flex; align-items: center; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
-  .drop-bar { flex-wrap: wrap; max-height: 72px; overflow: hidden; }
-  .drop-bar.open { max-height: none; }
-  .drop-bar .chip[aria-pressed="true"] { order: -1; }
+  /* Eine Zeile: Ansicht, Filter (horizontal scrollbar), Menü */
+  .drop-tools { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+  .filter-btn { height: 40px; padding: 0 16px 0 12px; border-radius: 20px; gap: 6px; }
+  .filter-btn .icon { font-size: 19px; }
+  .filter-btn .alert { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); margin-left: 2px; }
+  .count-note { font-size: 13px; color: var(--text-3); }
+  .df-active { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+  .df-active .chip .icon { font-size: 16px; margin-right: -4px; }
+  .filter-btn .chev { font-size: 18px; margin: 0 -6px 0 -2px; transition: transform .15s; }
+  .filter-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .df-panel { margin-top: 12px; padding: 4px 20px 12px; border-radius: 20px; background: var(--container); }
+  .df-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 32px; }
+  .df-sec h4 { font-size: 12px; font-weight: 500; color: var(--text-3); letter-spacing: .04em; margin: 16px 0 8px; display: flex; align-items: center; gap: 8px; }
+  .df-sec h4 .link-btn { margin-left: auto; font-size: 12px; font-weight: 400; letter-spacing: 0; }
+  .df-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .df-opts .chip .icon { font-size: 16px; }
+  .df-opts .chip.zero { opacity: .45; }
+  .df-search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 20px; background: var(--container-high); color: var(--text-3); }
+  .df-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; outline: none; }
+  .df-range { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--text-3); }
+  .df-range input { flex: 1; min-width: 0; height: 36px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); padding: 0 8px; font: inherit; font-size: 14px; }
+  .df-foot .btn small { color: var(--text-3); font-size: 12px; font-weight: 400; margin-left: 2px; }
+  .df-status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); padding: 0 12px; }
+  .df-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 12px -8px 0; padding-top: 8px; border-top: 1px solid var(--divider); }
+  .df-foot .grow { flex: 1; }
+  .notice.quiet { background: transparent; padding: 0 4px; margin-top: 10px; }
+  .archive-bar { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 24px; background: var(--container); color: var(--text-2); font-size: 14px; }
+  .archive-bar .grow { flex: 1; min-width: 0; }
+  .run-pill[hidden], .new-btn[hidden], .fab[hidden] { display: none !important; }
   .buckets { display: flex; gap: 16px; align-items: flex-start; overflow-x: auto; margin: 16px auto 0; padding-bottom: 12px; max-width: 1760px; }
   .bucket { flex: 0 0 400px; min-width: 0; background: var(--container); border-radius: var(--radius); padding: 12px; box-shadow: inset 0 0 0 1px var(--line); }
   .bucket h2 { font-size: 14px; font-weight: 500; margin: 4px 6px 12px; display: flex; align-items: center; gap: 8px; color: var(--text-2); }
@@ -742,7 +923,6 @@
   .bucket-list .panel { flex-shrink: 0; }
   .bucket-more { display: none; margin-top: 8px; }
   .hints-input { min-height: 110px; font-size: 14px; margin-top: 8px; }
-  .drop-bar { display: flex; gap: 8px; margin-top: 12px; }
   .chip .n { color: var(--text-3); font-weight: 400; }
   .chip[aria-pressed="true"] .n { color: inherit; opacity: .7; }
   .notice {
@@ -760,6 +940,38 @@
   }
   .drop.dt + .drop.dt { border-top: 1px solid var(--line); }
   .drop.dt:hover { background: var(--surface); box-shadow: var(--elev-2); }
+  /* Mehrfachauswahl: Häkchen beim Überfahren, am Handy langes Drücken */
+  .dt-check { position: absolute; top: 8px; left: 8px; z-index: 2; width: 28px; height: 28px; border-radius: 50%; padding: 0; border: 2px solid #fff;
+    background: rgba(0,0,0,.35); color: transparent; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .12s; }
+  .dt-check .icon { font-size: 18px; }
+  .drop.dt:hover .dt-check, body.selecting .dt-check { opacity: 1; }
+  /* ohne Bild rechts oben, damit der Kreis keinen Text verdeckt (dort sitzt sonst die Stecknadel) */
+  .drop.dt:not(.has-cover) .dt-check { left: auto; right: 8px; border-color: var(--outline); background: var(--surface); }
+  .drop.dt:not(.has-cover) .dt-body { padding-right: 40px; }
+  .drop.dt:not(.has-cover):hover .dt-pin, body.selecting .drop.dt:not(.has-cover) .dt-pin { visibility: hidden; }
+  .drop.dt.sel { outline: 3px solid var(--primary); outline-offset: -3px; }
+  .drop.dt.sel .dt-check { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  @media (hover: none) {
+    .dt-check { display: none; }
+    body.selecting .dt-check { display: grid; }
+    .drop.dt { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  }
+  .sel-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px; z-index: 60; display: flex; align-items: center; gap: 6px;
+    padding: 6px 6px 6px 18px; border-radius: 28px; background: var(--container-high); box-shadow: var(--elev-2), 0 0 0 1px var(--line); white-space: nowrap; }
+  .sel-bar .n { font-weight: 500; margin-right: 8px; }
+  @media (max-width: 760px) {
+    .sel-bar { left: 8px; right: 8px; transform: none; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 95; }
+    .sel-bar .n { flex: 1; margin-right: 0; }
+    .sel-bar .btn { padding: 0 12px; }
+    .sel-bar .btn .icon { display: none; }
+    dialog.sheet-dlg { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; margin: 0; }
+    .sheet { min-height: 100dvh; display: flex; flex-direction: column; padding: max(10px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); }
+    .sheet-foot { margin-top: auto; padding-top: 16px; }
+    .props { grid-template-columns: 100px minmax(0, 1fr); }
+    .drop-tools .segmented button { padding: 0 10px; }
+    .df-panel { padding: 2px 14px 10px; }
+    body.selecting form.capture { display: none; } /* das unten angeheftete Notizfeld macht der Leiste Platz */
+  }
   .dt-cover { flex: 0 0 50%; min-height: 0; position: relative; background: var(--container); }
   .dt-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .dt-count { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 2px; padding: 2px 8px 2px 4px; border-radius: 10px; font-size: 12px; background: rgba(0, 0, 0, .6); color: #fff; }
@@ -834,7 +1046,8 @@
     .seg-status label:nth-child(odd) > span { border-left: 0; }
     .seg-status label:nth-child(n + 3) > span { border-top: 1px solid var(--outline); }
     .brand svg { width: 28px; height: 28px; }
-    .brand { font-size: 20px; color: var(--text); min-width: 0; }
+    .brand { font-size: 20px; color: var(--text); min-width: 0; flex-shrink: 1; }
+    .brand svg { flex-shrink: 0; }
     #view-title { overflow: hidden; text-overflow: ellipsis; }
     .bar { gap: 6px; }
     .icon-btn.quick { display: grid; }
@@ -845,7 +1058,7 @@
     body, body.nav-collapsed { --side: 0px; }
     #side { top: 0; width: min(280px, 84vw); z-index: 300; padding-top: max(12px, env(safe-area-inset-top)); transform: translateX(-102%); transition: transform .2s ease; box-shadow: var(--shadow); }
     body.nav-open #side { transform: none; }
-    body.nav-collapsed .side-cap, body.nav-collapsed #side-projects { display: block; }
+    body.nav-collapsed .side-cap { display: block; }
     body.nav-collapsed .side-item .label { display: inline; }
     body.nav-collapsed .side-item { padding: 0 12px; justify-content: flex-start; }
     body.nav-open .scrim { display: block; position: fixed; inset: 0; z-index: 299; background: rgba(0, 0, 0, .4); }
@@ -858,8 +1071,28 @@
     .day .pill, .day .more { display: none; }
     .dots { display: flex; }
     .cal-head h2 { font-size: 18px; margin-left: 4px; }
+    .cal-head .segmented button { padding: 0 9px; font-size: 13px; }
+    /* Woche am Handy: oben nur farbige Striche als Überblick, lesbar darunter je Tag */
+    .wk-label { font-size: 0; padding: 0; } /* Spalte bleibt, damit die Tage unter dem Raster stehen */
+    .wk-day .pill { font-size: 0; height: 6px; padding: 0; border-left-width: 0; background: var(--c, var(--text-3)); }
+    .wk-day .pill.r-due { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c, var(--text-3)); }
+    .wk-day .pill .icon { display: none; }
+    .wk-list { display: block; }
+    .cal-head > span[style] { display: none; }
+    .cal-show { margin-right: auto; }
     .run-pill { padding: 0 10px; }
     .run-pill .what { display: none; }
+    .scope { padding: 0 10px; max-width: 46vw; }
+    .scope:not(.on) { width: 40px; padding: 0; justify-content: center; }
+    #view-filter:has(.scope:not(.on)) { flex-shrink: 0; }
+    #view-filter:has(.scope.on) { min-width: 96px; }
+    .scope.on .tx .up, .scope-x { display: none; }
+    .brand { overflow: hidden; }
+    header:has(.scope.on) .brand svg { display: none; }
+    .scope:not(.on) .tx, .scope:not(.on) .caret { display: none; }
+    .scope.on .caret { display: none; }
+    dialog.proj-pop { left: 8px !important; right: 8px; top: 60px !important; width: auto; max-height: calc(100dvh - 120px); }
+    .pp-row { height: 44px; }
     .page-head h1 { font-size: 24px; }
     .today-layout { grid-template-columns: 1fr; }
     .timeline-card { position: static; }
@@ -897,7 +1130,6 @@
     .capture .icon-btn { flex-shrink: 0; }
     .capture .pending { padding-top: 8px; }
     main[data-rendered="drops"] ~ .fab { display: none; }
-    .drop-bar { max-height: 32px; }
     .buckets { flex-direction: column; overflow: visible; }
     .bucket { flex: none; width: 100%; }
     .bucket-list { max-height: none; overflow: visible; }
@@ -951,7 +1183,6 @@
     <button class="side-item" data-view="review" title="Rückblick"><span class="icon">insights</span><span class="label">Rückblick</span></button>
     <div class="side-cap">Daneben</div>
     <button class="side-item" data-view="drops" title="Ablage"><span class="icon">inbox</span><span class="label">Ablage</span></button>
-    <div id="side-projects"></div>
   </div>
   <div class="side-foot">
     <button class="side-item" data-guide="" title="Prinzipien & Anleitung (?)"><span class="icon">auto_stories</span><span class="label">Anleitung</span></button>
@@ -963,6 +1194,8 @@
 <button class="fab" data-compose aria-label="Neue Aufgabe"><span class="icon">add</span></button>
 
 <dialog id="dlg"><div id="dlg-body"></div></dialog>
+<dialog id="proj" class="proj-pop" aria-label="Projekt wählen"></dialog>
+<dialog id="links" class="proj-pop link-pop" aria-label="Verknüpfen"></dialog>
 <dialog id="focus" class="focus" aria-label="Fokus"><div id="focus-body"></div></dialog>
 <dialog id="guide" class="focus guide" aria-label="Prinzipien"><div id="guide-body"></div></dialog>
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
@@ -988,12 +1221,12 @@ const QUEST_COLORS = ["#d93025", "#1a73e8", "#1e8e3e", "#9334e6", "#e8710a", "#1
 const VIEWS = ["today", "plan", "list", "board", "calendar", "quests", "review", "drops"];
 
 const state = {
-  tasks: [], quests: [], sessions: [], settings: { weekly_target_hours: 20 },
+  tasks: [], quests: [], sessions: [], projects: [], settings: { weekly_target_hours: 20 },
   today: null, etag: null, clockOffset: 0,
   view: "today", project: null, query: "",
   calMonth: null, calSelected: null, calMode: "month", calWeek: null, pending: 0,
   planWeek: null, reviewWeek: null, questTab: "active", focusTask: null, scroll: {},
-  drops: [], dropFilter: "", dropTag: null, dropView: "time", dropBarOpen: false, dropArchive: false, dropDraft: "", dropFiles: [], dropLimit: 200,
+  drops: [], dropSel: new Set(), dropF: dfEmpty(), dfOpen: false, dropView: "time", dropArchive: false, dropDraft: "", dropFiles: [], dropLimit: 200,
 };
 
 const store = {
@@ -1008,6 +1241,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const linkify = (s) => esc(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
 const parseDate = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// Filter der Ablage: innerhalb einer Gruppe reicht ein Treffer (oder), zwischen den Gruppen muss alles passen (und)
+function dfEmpty() { return { kinds: new Set(), cats: new Set(), tags: new Set(), flags: new Set(), from: "", to: "", suggest: "" }; }
 const addDays = (iso, n) => { const d = parseDate(iso); d.setDate(d.getDate() + n); return isoDate(d); };
 const daysBetween = (a, b) => Math.round((parseDate(b) - parseDate(a)) / 86400000);
 const mondayOf = (iso) => addDays(iso, -((parseDate(iso).getDay() + 6) % 7));
@@ -1064,10 +1299,34 @@ function fmtClock(sec) {
 /** Tag im Plan; offene Aufgaben aus vergangenen Tagen rutschen auf heute. */
 const plannedFor = (t) => (isOpen(t) && t.plan_date && t.plan_date < state.today ? state.today : t.plan_date);
 
-// Farben nach alphabetischer Reihenfolge vergeben, damit sich Projekte nicht dieselbe Farbe teilen
+// Projekte sind Pfade: "Gewerbe/new-move/Website". Ein gewähltes Projekt zeigt auch seine Unterprojekte.
+const projParts = (path) => (path || "").split("/").map((x) => x.trim()).filter(Boolean);
+const projUp = (path) => projParts(path).slice(0, -1).join("/") || null;
+const projLeaf = (path) => projParts(path).at(-1) || "";
+const inProject = (path, root) => Boolean(path) && (path === root || path.startsWith(root + "/"));
+/** Alle Projekte samt Oberprojekten; Unterprojekte direkt unter ihrem Oberprojekt. */
+function allProjects() {
+  const set = new Set();
+  for (const path of [...state.projects, ...state.tasks.map((t) => t.project)]) {
+    const parts = projParts(path);
+    parts.forEach((_, i) => set.add(parts.slice(0, i + 1).join("/")));
+  }
+  const key = (p) => projParts(p).map((x) => x.toLocaleLowerCase("de"));
+  return [...set].sort((a, b) => {
+    const [x, y] = [key(a), key(b)];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i].localeCompare(y[i], "de");
+    return x.length - y.length;
+  });
+}
+// Farbe je oberstem Projekt (alphabetisch vergeben); Unterprojekte erben sie
 let projectColors = {};
-const allProjects = () => [...new Set(state.tasks.map((t) => t.project).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
-const projectColor = (name) => projectColors[name] || HUES[0];
+const projectColor = (path) => projectColors[projParts(path)[0]] || HUES[0];
+/** Anzeige "Gewerbe › new-move"; relativ zum gewählten Projekt, tiefe Pfade gekürzt. */
+function projLabel(path, rel = state.project) {
+  let parts = projParts(path);
+  if (rel && inProject(path, rel)) parts = parts.slice(projParts(rel).length);
+  return (parts.length > 2 ? [parts[0], "…", parts.at(-1)] : parts).join(" › ");
+}
 
 function dueLabel(task) {
   if (!task.due_date) return null;
@@ -1098,18 +1357,20 @@ function stamp(iso) {
   return d.toLocaleString("de-DE", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function sortTasks(list) {
-  return [...list].sort((a, b) =>
-    (a.due_date || "9999").localeCompare(b.due_date || "9999") ||
-    (a.due_time || "99").localeCompare(b.due_time || "99") ||
-    (PRIO_RANK[a.priority] ?? 3) - (PRIO_RANK[b.priority] ?? 3) ||
-    a.id - b.id);
-}
+const taskCmp = (a, b) =>
+  (a.due_date || "9999").localeCompare(b.due_date || "9999") ||
+  (a.due_time || "99").localeCompare(b.due_time || "99") ||
+  (PRIO_RANK[a.priority] ?? 3) - (PRIO_RANK[b.priority] ?? 3) ||
+  a.id - b.id;
+function sortTasks(list) { return [...list].sort(taskCmp); }
+// Tagesplan: die selbst festgelegte Reihenfolge zuerst, Neues ohne Platz danach wie gewohnt
+const dayCmp = (a, b) => (a.plan_order ?? 1e9) - (b.plan_order ?? 1e9) || taskCmp(a, b);
+const dayOrder = (list) => [...list].sort(dayCmp);
 
 function visibleTasks() {
   const q = state.query.trim().toLowerCase();
   return state.tasks.filter((t) =>
-    (!state.project || t.project === state.project) &&
+    (!state.project || inProject(t.project, state.project)) &&
     (!q || t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q) ||
       t.tags.some((x) => x.toLowerCase().includes(q)) || (t.project || "").toLowerCase().includes(q)));
 }
@@ -1128,7 +1389,8 @@ function metaChips(t, { project = true, plan = true, quest = true } = {}) {
     const day = plannedFor(t);
     out.push(`<span class="tag ${day === state.today ? "due-today" : ""}" title="Eingeplant"><span class="icon">event_available</span>${esc(relDay(day))}</span>`);
   }
-  if (project && t.project) out.push(`<span class="tag"><span class="dot" style="background:${projectColor(t.project)}"></span>${esc(t.project)}</span>`);
+  const pl = project && t.project ? projLabel(t.project) : ""; // im gewählten Projekt selbst kein Chip
+  if (pl) out.push(`<span class="tag" title="${esc(t.project.replaceAll("/", " › "))}"><span class="dot" style="background:${projectColor(t.project)}"></span><span class="tx">${esc(pl)}</span></span>`);
   for (const tag of t.tags) out.push(`<span class="tag">#${esc(tag)}</span>`);
   return out.join("");
 }
@@ -1149,7 +1411,7 @@ function row(t) {
     <span class="row-main">
       <div class="title">${esc(t.title)}</div>
       ${t.notes ? `<div class="notes">${esc(t.notes)}</div>` : ""}
-      <div class="meta">${metaChips(t, { project: !state.project })}</div>
+      <div class="meta">${metaChips(t)}</div>
     </span>
     ${prioIcon(t)}
   </div>`;
@@ -1160,7 +1422,7 @@ function card(t) {
   return `<div class="card ${t.status}-task" data-id="${t.id}" data-drag="${t.id}" ${border} role="button" tabindex="0">
     <div class="top"><div class="title">${esc(t.title)}</div>${prioIcon(t)}</div>
     ${t.notes ? `<div class="notes">${esc(t.notes)}</div>` : ""}
-    <div class="meta">${metaChips(t, { project: !state.project })}</div>
+    <div class="meta">${metaChips(t)}</div>
   </div>`;
 }
 
@@ -1222,16 +1484,48 @@ function renderBoard(tasks) {
   return `<div class="board">${cols.join("")}</div>`;
 }
 
+// Ein Kalender, zwei Arten von Einträgen: geplant (Arbeitstag, gefüllt) und fällig (Frist, umrandet mit Fähnchen).
+// Liegen beide am selben Tag, steht die Aufgabe nur einmal da; sonst hebt Überfahren das Gegenstück hervor.
+const CAL_SHOW = { plan: "Geplant", due: "Fällig", both: "Beides" };
+const calPlanDay = (t) => (t.status === "deferred" ? null : isOpen(t) ? plannedFor(t) : t.plan_date) || null;
+const calHasDate = (t) => (state.calShow !== "due" && calPlanDay(t)) || (state.calShow !== "plan" && t.due_date);
+
+function calEntries(tasks) {
+  const byDay = {};
+  const put = (day, t, role) => (byDay[day] ||= []).push({ t, role });
+  for (const t of tasks) {
+    const plan = state.calShow !== "due" ? calPlanDay(t) : null;
+    const due = state.calShow !== "plan" ? t.due_date : null;
+    if (plan && plan === due) put(plan, t, "same");
+    else { if (plan) put(plan, t, "plan"); if (due) put(due, t, "due"); }
+  }
+  for (const list of Object.values(byDay)) list.sort((a, b) => (a.role === "due") - (b.role === "due") || dayCmp(a.t, b.t));
+  return byDay;
+}
+
+function calPill({ t, role }) {
+  const both = state.calShow === "both";
+  const twin = both && role !== "same" && calPlanDay(t) && t.due_date;
+  const tip = !both ? "" : role === "due" ? `Frist${twin ? ` · geplant ${relDay(calPlanDay(t))}` : ""}`
+    : role === "plan" ? `Geplant${twin ? ` · Frist ${relDay(t.due_date)}` : ""}` : "Geplant und fällig";
+  return `<div class="pill ${t.status} r-${role}" data-id="${t.id}" data-drag="${t.id}" data-role="${role}" ${twin ? "data-twin" : ""}
+    title="${esc(tip ? `${t.title} – ${tip}` : t.title)}" style="--c:${t.project ? projectColor(t.project) : "var(--text-3)"};border-left-color:var(--c)">${both && role !== "plan" ? `<span class="icon">flag</span>` : ""}${t.due_time && role !== "plan" ? esc(t.due_time) + " " : ""}${esc(t.title)}</div>`;
+}
+
+const calShowToggle = () => `<div class="segmented cal-show" role="group" aria-label="Welches Datum">${Object.entries(CAL_SHOW)
+  .map(([k, label]) => `<button data-cal-show="${k}" aria-pressed="${state.calShow === k}">${label}</button>`).join("")}</div>`;
+const calLegend = () => state.calShow !== "both" ? "" : `<div class="cal-legend"><span class="pill r-plan">Geplant</span>
+  <span class="pill r-due"><span class="icon">flag</span>Frist</span><span><span class="hov">Überfahren zeigt das Gegenstück · </span>Ziehen verschiebt genau diesen Termin</span></div>`;
+
 function renderCalendar(tasks) {
-  if (state.calMode === "week") return renderCalWeek();
+  if (state.calMode === "week") return renderCalWeek(tasks);
   if (!state.calMonth) state.calMonth = state.today.slice(0, 7);
   if (!state.calSelected) state.calSelected = state.today;
   const [y, m] = state.calMonth.split("-").map(Number);
   const first = new Date(y, m - 1, 1);
   const start = new Date(first);
   start.setDate(1 - ((first.getDay() + 6) % 7));
-  const byDay = {};
-  for (const t of sortTasks(tasks)) if (t.due_date) (byDay[t.due_date] ||= []).push(t);
+  const byDay = calEntries(tasks);
 
   let cells = WD_SHORT.map((d) => `<div class="weekday">${d}</div>`).join("");
   const weeks = Math.ceil((((first.getDay() + 6) % 7) + new Date(y, m, 0).getDate()) / 7);
@@ -1240,15 +1534,17 @@ function renderCalendar(tasks) {
     const iso = isoDate(d);
     const list = byDay[iso] || [];
     const cls = ["day", d.getMonth() !== m - 1 && "other", iso === state.today && "today", iso === state.calSelected && "selected"].filter(Boolean).join(" ");
-    const pills = list.slice(0, 3).map((t) => `<div class="pill ${t.status}" data-id="${t.id}" data-drag="${t.id}"
-      style="border-left-color:${t.project ? projectColor(t.project) : "var(--text-3)"}">${t.due_time ? esc(t.due_time) + " " : ""}${esc(t.title)}</div>`).join("");
+    const pills = list.slice(0, 3).map(calPill).join("");
     const more = list.length > 3 ? `<div class="more">+${list.length - 3} weitere</div>` : "";
-    const dots = list.slice(0, 4).map((t) => `<span class="dot" style="background:${!isOpen(t) ? "var(--outline)" : t.project ? projectColor(t.project) : "var(--primary)"}"></span>`).join("");
+    const dots = list.slice(0, 4).map(({ t, role }) => {
+      const c = !isOpen(t) ? "var(--outline)" : t.project ? projectColor(t.project) : "var(--primary)";
+      return `<span class="dot ${role === "due" ? "ring" : ""}" style="background:${c};--c:${c}"></span>`;
+    }).join("");
     cells += `<button class="${cls}" data-day="${iso}"><span class="day-num">${d.getDate()}</span>${pills}${more}<span class="dots">${dots}</span></button>`;
   }
 
-  const sel = byDay[state.calSelected] || [];
-  const noDate = sortTasks(tasks.filter((t) => !t.due_date && isOpen(t)));
+  const sel = [...new Map((byDay[state.calSelected] || []).map(({ t }) => [t.id, t])).values()];
+  const noDate = sortTasks(tasks.filter((t) => isOpen(t) && !calHasDate(t)));
   return `<div class="cal">
     <div class="cal-head">
       <button class="outlined-btn" data-cal="today">Heute</button>
@@ -1256,18 +1552,18 @@ function renderCalendar(tasks) {
       <button class="icon-btn" data-cal="next" aria-label="Nächster Monat"><span class="icon">chevron_right</span></button>
       <h2>${MONTHS[m - 1]} ${y}</h2>
       <span style="flex:1"></span>
-      ${calModeToggle()}
-    </div>
+      ${calShowToggle()}${calModeToggle()}
+    </div>${calLegend()}
     <div class="grid">${cells}</div>
     <div class="day-detail wrap">${sel.length ? group(esc(longDate(state.calSelected)), sel)
       : `<section class="group"><h2>${esc(longDate(state.calSelected))}</h2><div class="panel"><div class="row" style="cursor:default;color:var(--text-3)">Keine Aufgaben an diesem Tag</div></div></section>`}</div>
-    <div class="no-date wrap">${group("Ohne Datum", noDate)}</div>
+    <div class="no-date wrap">${group({ due: "Ohne Frist", plan: "Nicht eingeplant", both: "Ohne Datum" }[state.calShow], noDate)}</div>
   </div>`;
 }
 
 // --- Heute ----------------------------------------------------------------
 
-function todayRow(t, { suggest = false } = {}) {
+function todayRow(t, { suggest = false, sortable = false } = {}) {
   const run = running();
   const isRun = run?.task_id === t.id;
   const secs = taskSecs(t.id);
@@ -1278,11 +1574,12 @@ function todayRow(t, { suggest = false } = {}) {
     : isOpen(t)
       ? `<button class="icon-btn play" data-play="${t.id}" title="${isRun ? "Pausieren" : "Timer starten"}" aria-label="${isRun ? "Pausieren" : "Timer starten"}"><span class="icon fill">${isRun ? "pause" : "play_arrow"}</span></button>`
       : "";
-  return `<div class="row ${t.status}-task ${isRun ? "running" : ""}" data-id="${t.id}" role="button" tabindex="0">
-    ${statusBtn(t)}
+  const sort = sortable ? `data-drag="${t.id}" data-sort-id="${t.id}"` : "";
+  return `<div class="row ${t.status}-task ${isRun ? "running" : ""}" data-id="${t.id}" ${sort} role="button" tabindex="0">
+    ${sortable ? `<span class="icon grip" title="Ziehen, um die Reihenfolge festzulegen">drag_indicator</span>` : ""}${statusBtn(t)}
     <span class="row-main">
       <div class="title">${esc(t.title)}</div>
-      <div class="meta">${extra}${metaChips(t, { project: !state.project, plan: suggest })}</div>
+      <div class="meta">${extra}${metaChips(t, { plan: suggest })}</div>
     </span>
     <span class="side">
       <span class="tracked" data-live-task="${t.id}">${isRun ? fmtClock(secs) : secs ? fmtDur(secs) : ""}</span>
@@ -1296,7 +1593,7 @@ function todaySection(title, list, { icon = "", empty = "", note = "" } = {}) {
   const secs = list.reduce((a, t) => a + taskSecs(t.id, state.today), 0);
   return `<section class="group"><h2>${icon}${title}<span class="count">${list.length}</span>${note}
       ${secs ? `<span class="aside">${fmtDur(secs)} heute</span>` : ""}</h2>
-    <div class="panel">${list.map((t) => todayRow(t)).join("") || empty}</div></section>`;
+    <div class="panel" data-sort="today">${list.map((t) => todayRow(t, { sortable: true })).join("") || empty}</div></section>`;
 }
 
 function weekQuestSecs(monday) {
@@ -1306,7 +1603,7 @@ function weekQuestSecs(monday) {
 function renderToday(tasks) {
   const today = state.today;
   const planned = tasks.filter((t) => plannedFor(t) === today && t.status !== "deferred");
-  const open = sortTasks(planned.filter(isOpen));
+  const open = dayOrder(planned.filter(isOpen));
   const questWork = open.filter((t) => questById(t.quest_id));
   const other = open.filter((t) => !questById(t.quest_id));
   const done = tasks.filter((t) => t.status === "done" && (t.plan_date === today || (t.completed_at && localDay(t.completed_at) === today)))
@@ -1322,7 +1619,7 @@ function renderToday(tasks) {
   const head = `<div class="page-head">
     <div><h1>${WD_LONG[weekdayIdx(today)]}, ${d.getDate()}. ${MONTHS[d.getMonth()]}</h1>
       <p class="sub">${open.length ? `${open.length} ${open.length === 1 ? "Aufgabe" : "Aufgaben"} im Plan – arbeite so lange an jeder, wie du willst.` : "Noch nichts für heute geplant."}</p>
-      ${hint("one", "Eine Aufgabe zur Zeit – es dauert, so lange es dauert.")}</div>
+      ${hint("one", "Eine Aufgabe zur Zeit – es dauert, so lange es dauert.")}${open.length > 1 ? hint("day", "Reihenfolge festlegen: Aufgaben einfach an ihren Platz ziehen.") : ""}</div>
     <span class="grow"></span>
     <div class="today-stats">
       <div class="stat-inline"><b data-live-day="${today}">${fmtDur(daySecs)}</b><small>heute erfasst</small></div>
@@ -1368,7 +1665,7 @@ function sessionBlock(s, hourPx) {
 
 const HOUR_PX = () => (matchMedia("(max-width: 760px)").matches ? 40 : 44);
 
-function timeGrid(days, { head = true } = {}) {
+function timeGrid(days, { head = true, top = "" } = {}) {
   const hourPx = HOUR_PX();
   const hours = Array.from({ length: 24 }, (_, h) => `<div class="tl-hour">${h ? pad2(h) + ":00" : ""}</div>`).join("");
   const nowD = new Date(now());
@@ -1382,13 +1679,17 @@ function timeGrid(days, { head = true } = {}) {
     return `<div class="${day === state.today ? "is-today" : ""}"><b>${WD_SHORT[weekdayIdx(day)]} ${parseDate(day).getDate()}</b>
       <small data-live-day="${day}">${secs ? fmtDur(secs) : "–"}</small></div>`;
   }).join("")}</div>` : "";
-  return `<div class="tl-scroll" data-scroll="tl" data-has-today="${days.includes(state.today)}">${header}
+  return `<div class="tl-scroll" data-scroll="tl" data-has-today="${days.includes(state.today)}">${top ? `<div class="tl-top">${header}${top}</div>` : header}
     <div class="tl" style="--days:${days.length}"><div>${hours}</div>${cols}</div></div>`;
 }
 
-function renderCalWeek() {
+function renderCalWeek(tasks) {
   const monday = (state.calWeek ||= mondayOf(state.today));
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  // Oben die Aufgaben je Tag (zum Ziehen), darunter das Logbuch der erfassten Zeit
+  const byDay = calEntries(tasks);
+  const top = `<div class="wk-tasks" style="--days:7"><div class="wk-label">Aufgaben</div>${days.map((d) =>
+    `<div class="wk-day ${d === state.today ? "is-today" : ""}" data-drop-day="${d}">${(byDay[d] || []).map(calPill).join("")}</div>`).join("")}</div>`;
   const sess = weekSessions(monday);
   const total = sumSecs(sess), quest = sumSecs(sess.filter((s) => questOfSession(s)));
   return `<div class="cal">
@@ -1398,9 +1699,10 @@ function renderCalWeek() {
       <button class="icon-btn" data-cal="next" aria-label="Nächste Woche"><span class="icon">chevron_right</span></button>
       <h2>${weekRange(monday)}</h2>
       <span style="flex:1"></span>
-      ${calModeToggle()}
-    </div>
-    <div class="week-card">${timeGrid(days)}</div>
+      ${calShowToggle()}${calModeToggle()}
+    </div>${calLegend()}
+    <div class="week-card">${timeGrid(days, { top })}</div>
+    <div class="wk-list wrap">${days.map((d) => group(esc(longDate(d)), [...new Map((byDay[d] || []).map(({ t }) => [t.id, t])).values()])).join("")}</div>
     <div class="hint-row" style="padding:12px 4px">
       <span class="icon">timer</span><span>${fmtHours(total)} erfasst · davon ${fmtHours(quest)} Quest-Arbeit</span>
       ${hint("done", "Logbuch statt Zeitblöcke – hier steht, was wirklich war.")}
@@ -1416,12 +1718,12 @@ const calModeToggle = () => `<div class="segmented" role="group" aria-label="Kal
 
 // --- Planen ---------------------------------------------------------------
 
-function planCard(t) {
+function planCard(t, sortable = false) {
   const q = questById(t.quest_id);
   const secs = taskSecs(t.id);
   const isRun = running()?.task_id === t.id;
   const due = dueLabel(t);
-  return `<div class="card mini ${t.status}-task" data-id="${t.id}" data-drag="${t.id}" ${q ? `style="border-left-color:${q.color}"` : ""} role="button" tabindex="0">
+  return `<div class="card mini ${t.status}-task" data-id="${t.id}" data-drag="${t.id}" ${sortable ? `data-sort-id="${t.id}"` : ""} ${q ? `style="border-left-color:${q.color}"` : ""} role="button" tabindex="0">
     <div class="top"><div class="title">${esc(t.title)}</div>${prioIcon(t)}</div>
     <div class="meta">${q ? questTag(q) : ""}${due ? `<span class="tag ${due.cls}"><span class="icon">event</span>${esc(due.text)}</span>` : ""}${secs || isRun
       ? `<span class="tag"><span class="icon">timer</span><span data-live-task="${t.id}">${isRun ? fmtClock(secs) : fmtDur(secs)}</span></span>` : ""}</div>
@@ -1449,14 +1751,14 @@ function renderPlan(tasks) {
 
   const cols = days.map((day) => {
     const list = tasks.filter((t) => t.status !== "deferred" && (isOpen(t) ? plannedFor(t) === day : t.plan_date === day));
-    const openList = sortTasks(list.filter(isOpen)), doneList = list.filter((t) => !isOpen(t));
+    const openList = dayOrder(list.filter(isOpen)), doneList = list.filter((t) => !isOpen(t));
     const secs = sumSecs(daySessions(day));
     const past = day < state.today;
     const weekStart = day === mondayOf(day);
-    return `<section class="column ${day === state.today ? "today-col" : ""} ${past ? "past" : ""} ${weekStart ? "week-start" : ""}" data-drop-plan="${day}">
+    return `<section class="column ${day === state.today ? "today-col" : ""} ${past ? "past" : ""} ${weekStart ? "week-start" : ""}" data-drop-plan="${day}" data-sort="plan">
       <h2><span>${WD_SHORT[weekdayIdx(day)]} <b>${parseDate(day).getDate()}</b>${weekStart || parseDate(day).getDate() === 1 ? ` <small>${parseDate(day).toLocaleDateString("de-DE", { month: "short" })}</small>` : ""}</span>${secs ? `<small data-live-day="${day}">${fmtDur(secs)}</small>` : ""}
         <span class="count">${openList.length}</span></h2>
-      ${[...openList, ...doneList].map(planCard).join("") || `<div class="empty-col">${past ? "–" : "Hierher ziehen"}</div>`}</section>`;
+      ${[...openList.map((t) => planCard(t, true)), ...doneList.map((t) => planCard(t))].join("") || `<div class="empty-col">${past ? "–" : "Hierher ziehen"}</div>`}</section>`;
   });
   // Am Handy liegt „Nicht eingeplant“ direkt links neben heute statt am fernen Anfang des Streifens
   const at = narrow() ? Math.max(0, days.indexOf(state.today)) : 0;
@@ -1464,7 +1766,7 @@ function renderPlan(tasks) {
 
   return `<div class="page" style="max-width:none">
     <div class="page-head"><div><h1>Planen</h1>
-      <p class="sub">Zieh Aufgaben auf einen Tag – auch über Wochen hinweg. Unerledigtes rutscht automatisch auf heute.</p>
+      <p class="sub">Zieh Aufgaben auf einen Tag – auch über Wochen hinweg, und innerhalb des Tages an ihren Platz in der Reihenfolge. Unerledigtes rutscht automatisch auf heute.</p>
       ${hint("day", "Nach Tag planen, nicht nach Stunde: Reihenfolge statt Zeitblöcke.")}</div>
       <span class="grow"></span>
       <div class="week-nav"><button class="outlined-btn" data-week="today">Diese Woche</button>
@@ -1658,26 +1960,461 @@ function renderReview() {
 }
 
 const VIEW_LABELS = { today: "Heute", plan: "Planen", list: "Liste", board: "Board", calendar: "Kalender", quests: "Quests", review: "Rückblick", drops: "Ablage" };
-const PROJECT_VIEWS = ["today", "plan", "list", "board", "calendar"]; // nur dort filtert ein Projekt
+const TASK_VIEWS = ["today", "plan", "list", "board", "calendar"];
+const PROJECT_VIEWS = ["today", "plan", "list", "board", "calendar", "drops"]; // nur dort filtert ein Projekt
 
 function renderChips() {
   const projects = allProjects();
-  projectColors = Object.fromEntries(projects.map((p, i) => [p, HUES[i % HUES.length]]));
+  projectColors = Object.fromEntries(projects.filter((p) => !p.includes("/")).map((p, i) => [p, HUES[i % HUES.length]]));
   document.getElementById("project-list").innerHTML = projects.map((p) => `<option value="${esc(p)}">`).join("");
   if (state.project && !projects.includes(state.project)) state.project = null;
-  const item = (value, label, dot) => `<button class="side-item" data-project="${esc(value)}" aria-pressed="${Boolean(value) && state.project === value}" title="${esc(label)}">
-    ${dot ? `<span class="dot" style="background:${dot}"></span>` : `<span class="icon">folder</span>`}<span class="label">${esc(label)}</span></button>`;
-  document.getElementById("side-projects").innerHTML = projects.length
-    ? `<div class="side-cap">Projekte</div>` + item("", "Alle Projekte") + projects.map((p) => item(p, p, projectColor(p))).join("") : "";
-  // Kopfzeile: wo man ist, welcher Projektfilter gilt, und ein Tipp zur Ablage bzw. zurück zu Heute
+  // Kopfzeile: wo man ist, in welchem Projekt (Umschalter), und ein Tipp zur Ablage bzw. zurück zu Heute
   document.getElementById("view-title").textContent = VIEW_LABELS[state.view] || "Aufgaben";
-  document.getElementById("view-filter").innerHTML = state.project && PROJECT_VIEWS.includes(state.view)
-    ? `<button class="chip" data-project="" aria-pressed="true" title="Projektfilter aufheben"><span class="dot" style="background:${projectColor(state.project)}"></span>${esc(state.project)}<span class="icon" style="font-size:16px">close</span></button>` : "";
+  const p = state.project;
+  const path = p ? projParts(p).map((x, i, all) => i < all.length - 1 ? `<span class="up">${esc(x)} › </span>` : esc(x)).join("") : "Alle Projekte";
+  document.getElementById("view-filter").innerHTML = PROJECT_VIEWS.includes(state.view)
+    ? `<button class="scope ${p ? "on" : ""}" data-proj-open title="Projekt wählen (P)" aria-haspopup="dialog">
+        ${p ? `<span class="dot" style="background:${projectColor(p)}"></span>` : `<span class="icon">folder</span>`}
+        <span class="tx">${path}</span><span class="icon caret">expand_more</span></button>
+      ${p ? `<button class="icon-btn scope-x" data-project="" title="Alle Projekte zeigen" aria-label="Projektfilter aufheben"><span class="icon">close</span></button>` : ""}` : "";
+  // „Neue Aufgabe“ nur dort, wo man mit Aufgaben arbeitet; die Ablage hat ihr eigenes Notizfeld
+  const tasky = TASK_VIEWS.includes(state.view);
+  for (const b of document.querySelectorAll(".new-btn, .fab")) b.hidden = !tasky;
   const quick = document.getElementById("quick-view"), toDrops = state.view !== "drops";
   quick.dataset.view = toDrops ? "drops" : "today";
   quick.title = toDrops ? "Ablage" : "Heute";
   quick.setAttribute("aria-label", quick.title);
   quick.firstElementChild.textContent = toDrops ? "inbox" : "wb_sunny";
+}
+
+// --- Projekte: Umschalter mit Suche, Baum, Anlegen, Umbenennen -------------
+// Ein Feld für alles: tippen filtert, Enter wählt oder legt an; "/" im Namen macht ein Unterprojekt.
+
+// pick: statt den Filter zu setzen ein Projekt für etwas auswählen ({ current, anchor, onPick })
+const pp = { q: "", hl: -1, edit: null, items: [], fold: new Set(), pick: null };
+const ppCurrent = () => (pp.pick ? pp.pick.current : state.project);
+try { pp.fold = new Set(JSON.parse(store.get("todo.projFold") || "[]")); } catch {}
+const openIn = (path) => state.tasks.filter((t) => isOpen(t) && inProject(t.project, path)).length;
+const projPretty = (path) => path.replaceAll("/", " › ");
+
+function setProject(path, close = true) {
+  state.project = path;
+  closeNav();
+  if (close && document.getElementById("proj").open) document.getElementById("proj").close();
+  if (path && !PROJECT_VIEWS.includes(state.view)) return setView("list");
+  render();
+}
+
+function openProjects(pick = null) {
+  const dlg = document.getElementById("proj");
+  Object.assign(pp, { q: "", hl: -1, edit: null, pick });
+  dlg.innerHTML = `<label class="pp-search"><span class="icon">search</span>
+      <input id="pp-q" placeholder="Projekt suchen oder anlegen" autocomplete="off" enterkeyhint="go" aria-label="Projekt suchen oder anlegen"></label>
+    <div class="pp-list" role="listbox" aria-label="Projekte"></div>
+    <div class="pp-foot">Enter wählt · Unterprojekt mit „/“, z. B. ${esc(allProjects().find((p) => !p.includes("/")) || "Arbeit")}/Neu</div>`;
+  renderProjects();
+  if (!dlg.open) dlg.showModal();
+  placeProjects();
+  dlg.querySelector("#pp-q").focus();
+}
+
+function placeProjects() {
+  const dlg = document.getElementById("proj"), btn = pp.pick?.anchor?.isConnected ? pp.pick.anchor : document.querySelector("[data-proj-open]");
+  if (!dlg.open || !btn) return;
+  const r = btn.getBoundingClientRect();
+  // unter dem Auslöser, und wenn dort kein Platz ist, so weit nach oben, dass alles sichtbar bleibt
+  dlg.style.top = `${Math.max(8, Math.min(r.bottom + 6, innerHeight - dlg.offsetHeight - 8))}px`;
+  dlg.style.left = `${Math.max(8, Math.min(r.left, innerWidth - dlg.offsetWidth - 8))}px`;
+}
+
+/** Ohne Suche der Baum (zugeklappte Äste ausgeblendet), mit Suche die Treffer als Pfade plus „anlegen“. */
+function projectItems() {
+  const all = allProjects();
+  const q = projParts(pp.q).join("/");
+  if (!q) {
+    const shut = (p) => projParts(p).slice(0, -1).some((_, i, up) => pp.fold.has(up.slice(0, i + 1).join("/")));
+    return [{ kind: "all" }, ...all.filter((p) => !shut(p)).map((p) => ({
+      kind: "proj", path: p, depth: projParts(p).length - 1, kids: all.some((x) => x.startsWith(p + "/")),
+    }))];
+  }
+  const low = (p) => p.toLocaleLowerCase("de"), needle = low(q);
+  const items = all.filter((p) => low(p).includes(needle)).map((p) => ({ kind: "proj", path: p, depth: 0, flat: true }));
+  if (!all.some((p) => low(p) === needle)) {
+    // Vorhandene Oberprojekte in ihrer Schreibweise zeigen, so wie der Server sie übernimmt
+    const known = new Map(all.map((p) => [low(p), p]));
+    const path = projParts(q).reduce((up, part) => { const p = up ? `${up}/${part}` : part; return known.get(low(p)) || p; }, "");
+    items.push({ kind: "create", path });
+  }
+  return items;
+}
+
+function renderProjects() {
+  const dlg = document.getElementById("proj"), list = dlg.querySelector(".pp-list");
+  if (!list) return;
+  // Ein Live-Update darf das Umbenennen-Feld nicht zurücksetzen
+  const editing = dlg.querySelector("#pp-edit input");
+  const keep = editing && [editing.value, editing.selectionStart, editing.selectionEnd, document.activeElement === editing];
+  pp.items = projectItems();
+  if (pp.q && pp.hl < 0) pp.hl = 0;
+  pp.hl = Math.min(pp.hl, pp.items.length - 1);
+  const row = (it, i) => {
+    const hl = i === pp.hl ? " hl" : "";
+    if (it.kind === "all") {
+      return `<div class="pp-row${hl}" data-pp-i="${i}" role="option" aria-selected="${!ppCurrent()}">
+        <span class="icon">folder</span><span class="name">${pp.pick ? "Kein Projekt" : "Alle Projekte"}</span></div>`;
+    }
+    if (it.kind === "create") {
+      return `<div class="pp-row create${hl}" data-pp-i="${i}" role="option" aria-selected="false">
+        <span class="icon">create_new_folder</span><span class="name">„${esc(projPretty(it.path))}“ anlegen</span></div>`;
+    }
+    if (pp.edit === it.path) {
+      return `<form class="pp-edit" id="pp-edit" style="--depth:${it.depth}" data-path="${esc(it.path)}">
+        <input name="to" value="${esc(it.path)}" aria-label="Name, mit / verschieben" autocomplete="off">
+        <button type="submit" class="btn filled">OK</button>
+        <button type="button" class="btn danger" data-pp-del="${esc(it.path)}" title="Aufgaben wandern ins Oberprojekt">Löschen</button></form>`;
+    }
+    const n = openIn(it.path);
+    const name = it.flat
+      ? projParts(it.path).map((x, j, a) => j < a.length - 1 ? `<span class="up">${esc(x)} › </span>` : esc(x)).join("")
+      : esc(projLeaf(it.path));
+    const fold = it.flat ? "" : it.kids
+      ? `<button type="button" class="fold ${pp.fold.has(it.path) ? "shut" : ""}" data-pp-fold="${esc(it.path)}" aria-label="Auf- oder zuklappen"><span class="icon">expand_more</span></button>`
+      : `<span class="nofold"></span>`;
+    return `<div class="pp-row${hl}" data-pp-i="${i}" role="option" aria-selected="${ppCurrent() === it.path}" style="--depth:${it.depth}" title="${esc(projPretty(it.path))}">
+      ${fold}<span class="dot" style="background:${projectColor(it.path)}"></span><span class="name">${name}</span>
+      ${n ? `<span class="n">${n}</span>` : ""}
+      <button type="button" class="act" data-pp-sub="${esc(it.path)}" title="Unterprojekt anlegen" aria-label="Unterprojekt anlegen"><span class="icon">create_new_folder</span></button>
+      <button type="button" class="act" data-pp-edit="${esc(it.path)}" title="Umbenennen, verschieben oder löschen" aria-label="Bearbeiten"><span class="icon">edit</span></button></div>`;
+  };
+  list.innerHTML = pp.items.length > 1 || pp.q
+    ? pp.items.map(row).join("")
+    : row(pp.items[0], 0) + `<div class="pp-empty">Noch keine Projekte. Namen eintippen und Enter drücken.</div>`;
+  const input = dlg.querySelector("#pp-edit input");
+  if (input && keep) {
+    input.value = keep[0];
+    if (keep[3]) { input.focus(); input.setSelectionRange(keep[1], keep[2]); }
+  }
+  list.querySelector(".hl")?.scrollIntoView({ block: "nearest" });
+}
+
+function activateProject(it) {
+  if (!it) return;
+  if (pp.pick && it.kind !== "create") return pickProject(it.kind === "all" ? null : it.path);
+  if (it.kind === "all") return setProject(null);
+  if (it.kind === "proj") return setProject(it.path);
+  createProject(it.path);
+}
+
+function pickProject(path) {
+  const { onPick } = pp.pick;
+  document.getElementById("proj").close();
+  onPick(path);
+}
+
+/** Lokal sofort nachziehen, was der Server macht (das Live-Ereignis bestätigt es kurz darauf). */
+function moveProjectLocally(old, to) {
+  const swap = (p) => (inProject(p, old) ? (to === null ? projUp(old) : to + p.slice(old.length)) : p);
+  for (const t of state.tasks) if (inProject(t.project, old)) t.project = swap(t.project);
+  state.projects = [...new Set(state.projects.filter((p) => !inProject(p, old) || to !== null).map(swap).filter(Boolean))];
+  if (to !== null) state.projects.push(to);
+  if (state.project && inProject(state.project, old)) state.project = swap(state.project);
+}
+
+async function createProject(path) {
+  try {
+    const res = await mutate("POST", "/api/projects", { path });
+    state.projects.push(res.path);
+    pp.q = ""; pp.hl = -1;
+    const input = document.getElementById("pp-q");
+    if (input) { input.value = ""; input.focus(); }
+    snackbar(`Projekt „${projPretty(res.path)}“ angelegt`);
+    if (pp.pick) return pickProject(res.path);
+    setProject(res.path, false); // Auswahl bleibt offen: gleich das nächste anlegen oder mit Enter schließen
+  } catch {}
+}
+
+async function renameProject(old, to, undoable = true) {
+  try {
+    const res = await mutate("PATCH", "/api/projects", { path: old, to });
+    if (res.path === old) return;
+    moveProjectLocally(old, res.path);
+    const moved = projUp(old) !== projUp(res.path);
+    const text = res.merged ? `Mit „${projPretty(res.path)}“ zusammengeführt`
+      : moved ? `Verschoben nach „${projPretty(res.path)}“` : `Umbenannt in „${projLeaf(res.path)}“`;
+    snackbar(text, undoable && !res.merged ? () => renameProject(res.path, old, false) : null);
+    render();
+  } catch {}
+}
+
+async function deleteProject(path) {
+  try {
+    const res = await mutate("DELETE", "/api/projects", { path });
+    moveProjectLocally(path, null);
+    const n = res.tasks.length, up = projUp(path);
+    snackbar(`„${projLeaf(path)}“ gelöscht` + (n ? ` · ${n === 1 ? "1 Aufgabe" : `${n} Aufgaben`} ${up ? `jetzt in „${projPretty(up)}“` : "jetzt ohne Projekt"}` : ""));
+    pp.edit = null;
+    render();
+    document.getElementById("pp-q")?.focus();
+  } catch {}
+}
+
+function submitProjectEdit(form) {
+  const old = form.dataset.path, to = projParts(form.to.value).join("/");
+  pp.edit = null;
+  if (!to) return renderProjects();
+  renameProject(old, to);
+  renderProjects();
+  document.getElementById("pp-q")?.focus();
+}
+
+{
+  const dlg = document.getElementById("proj");
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) return dlg.close(); // Klick daneben
+    const t = e.target.closest("[data-pp-fold], [data-pp-sub], [data-pp-edit], [data-pp-del], [data-pp-i]");
+    if (!t) return;
+    if (t.dataset.ppFold) {
+      pp.fold.has(t.dataset.ppFold) ? pp.fold.delete(t.dataset.ppFold) : pp.fold.add(t.dataset.ppFold);
+      store.set("todo.projFold", JSON.stringify([...pp.fold]));
+      return renderProjects();
+    }
+    if (t.dataset.ppSub) {
+      const input = document.getElementById("pp-q");
+      pp.q = input.value = t.dataset.ppSub + "/";
+      pp.fold.delete(t.dataset.ppSub);
+      pp.edit = null; pp.hl = -1;
+      renderProjects();
+      return input.focus();
+    }
+    if (t.dataset.ppEdit) {
+      pp.edit = t.dataset.ppEdit;
+      renderProjects();
+      const input = dlg.querySelector("#pp-edit input");
+      input.focus();
+      return input.setSelectionRange(input.value.length - projLeaf(pp.edit).length, input.value.length);
+    }
+    if (t.dataset.ppDel) return armed(t, "Wirklich?") && deleteProject(t.dataset.ppDel);
+    activateProject(pp.items[Number(t.dataset.ppI)]);
+  });
+  dlg.addEventListener("input", (e) => {
+    if (e.target.id !== "pp-q") return;
+    pp.q = e.target.value; pp.hl = pp.q.trim() ? 0 : -1; pp.edit = null;
+    renderProjects();
+  });
+  dlg.addEventListener("keydown", (e) => {
+    if (e.target.id !== "pp-q") return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = pp.items.length;
+      pp.hl = e.key === "ArrowDown" ? (pp.hl + 1) % n : (pp.hl <= 0 ? n - 1 : pp.hl - 1);
+      return renderProjects();
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (pp.hl >= 0) return activateProject(pp.items[pp.hl]);
+      return dlg.close();
+    }
+  });
+  // Esc bricht erst das Umbenennen ab, dann schließt es die Auswahl
+  dlg.addEventListener("cancel", (e) => {
+    if (!pp.edit) return;
+    e.preventDefault();
+    pp.edit = null;
+    renderProjects();
+    document.getElementById("pp-q")?.focus();
+  });
+  addEventListener("resize", placeProjects);
+  dlg.addEventListener("close", () => { pp.pick = null; });
+}
+
+// --- Verknüpfen: Drops ↔ Aufgaben ----------------------------------------------
+// Ein Overlay für beide Richtungen. Ohne Suche nur wenige Vorschläge, getippt wird durchsucht;
+// Häkchen setzen und „Fertig“. kind "tasks": Aufgaben für die Drops in sources, kind "drops": Drops für eine Aufgabe.
+
+const lk = { kind: "tasks", sources: [], q: "", hl: -1, picked: new Set(), initial: new Set(), items: [], onDone: null };
+const uniqBy = (list) => [...new Map(list.map((x) => [x.id, x])).values()];
+const dropName = (d) => d.title || d.link?.title || d.text.split("\n")[0] || d.files[0]?.name || "Drop";
+
+function openLinker(kind, sources, onDone = null) {
+  const dlg = document.getElementById("links");
+  const initial = kind === "drops" ? state.drops.filter((d) => d.task_ids.includes(sources[0])).map((d) => d.id)
+    : sources.length === 1 ? dropById(sources[0])?.task_ids || [] : [];
+  Object.assign(lk, { kind, sources, q: "", hl: -1, picked: new Set(initial), initial: new Set(initial), onDone });
+  const what = kind === "tasks" ? "Aufgabe" : "Drop";
+  dlg.innerHTML = `<label class="pp-search"><span class="icon">search</span>
+      <input id="lk-q" placeholder="${what} suchen" autocomplete="off" enterkeyhint="search" aria-label="${what} suchen"></label>
+    <div class="pp-list" role="listbox" aria-multiselectable="true"></div>
+    <div class="lk-foot"><span class="grow" id="lk-n"></span>
+      <button type="button" class="btn text" data-lk-cancel>Abbrechen</button><button type="button" class="btn filled" data-lk-save>Fertig</button></div>`;
+  renderLinker();
+  dlg.showModal();
+  if (matchMedia("(hover: hover)").matches) dlg.querySelector("#lk-q").focus();
+}
+
+function linkerItems() {
+  const q = lk.q.trim().toLowerCase();
+  if (lk.kind === "tasks") {
+    if (q) {
+      const id = Number(q.replace(/^#/, ""));
+      return state.tasks.filter((t) => t.id === id || t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q))
+        .sort((a, b) => isOpen(b) - isOpen(a) || b.id - a.id).slice(0, 50).map((t) => ({ sec: "", it: t }));
+    }
+    // Vorschläge: Aufgaben aus dem Projekt der Drops, der heutige Plan, zuletzt bearbeitet
+    const projs = [...new Set(lk.sources.map((id) => dropById(id)?.project).filter(Boolean))];
+    const open = state.tasks.filter(isOpen);
+    const linked = [...lk.initial].map(taskById).filter(Boolean);
+    const sugg = uniqBy([
+      ...dayOrder(open.filter((t) => projs.some((p) => inProject(t.project, p)))),
+      ...dayOrder(open.filter((t) => plannedFor(t) === state.today)),
+      ...[...open].sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || "")),
+    ]).filter((t) => !lk.initial.has(t.id)).slice(0, 8);
+    return [...linked.map((t) => ({ sec: "Verknüpft", it: t })), ...sugg.map((t) => ({ sec: "Vorschläge", it: t }))];
+  }
+  const live = state.drops.filter((d) => !d.archived || lk.initial.has(d.id));
+  const newest = (a, b) => b.id - a.id;
+  if (q) {
+    return live.filter((d) => `${d.text} ${d.title || ""} ${d.link?.title || ""} ${d.category || ""} ${d.tags.join(" ")} ${d.files.map((f) => f.name).join(" ")}`.toLowerCase().includes(q))
+      .sort(newest).slice(0, 50).map((d) => ({ sec: "", it: d }));
+  }
+  const task = taskById(lk.sources[0]);
+  const linked = live.filter((d) => lk.initial.has(d.id)).sort(newest);
+  const sugg = uniqBy([
+    ...(task?.project ? live.filter((d) => inProject(d.project, task.project)).sort(newest) : []),
+    ...[...live].sort(newest),
+  ]).filter((d) => !lk.initial.has(d.id)).slice(0, 8);
+  return [...linked.map((d) => ({ sec: "Verknüpft", it: d })), ...sugg.map((d) => ({ sec: "Vorschläge", it: d }))];
+}
+
+function renderLinker() {
+  const dlg = document.getElementById("links"), list = dlg.querySelector(".pp-list");
+  if (!list) return;
+  lk.items = linkerItems();
+  lk.hl = Math.min(lk.hl, lk.items.length - 1);
+  let sec = null;
+  list.innerHTML = lk.items.map(({ sec: s, it }, i) => {
+    const head = s && s !== sec ? `<div class="lk-sec">${s}</div>` : "";
+    sec = s;
+    const on = lk.picked.has(it.id);
+    const box = `<span class="icon box ${on ? "fill" : ""}">${on ? "check_box" : "check_box_outline_blank"}</span>`;
+    if (lk.kind === "tasks") {
+      const day = plannedFor(it) || it.due_date;
+      const meta = [it.project ? `<span class="dot" style="background:${projectColor(it.project)}"></span>${esc(projLeaf(it.project))}` : "", day ? esc(relDay(day)) : ""].filter(Boolean).join(" · ");
+      return `${head}<div class="pp-row ${it.status === "done" ? "done" : ""} ${i === lk.hl ? "hl" : ""}" data-lk-i="${i}" role="option" aria-selected="${on}">
+        ${box}<span class="name">${esc(it.title)}</span>${meta ? `<span class="meta2">${meta}</span>` : ""}</div>`;
+    }
+    const pic = it.files.find((f) => f.kind === "image");
+    const url = it.link?.url || firstUrl(it.text);
+    const thumb = pic ? `<img class="lk-img" src="/files/${pic.id}/thumb" alt="">` : it.link?.image ? `<img class="lk-img" src="/drops/${it.id}/link.jpg?v=${encodeURIComponent(it.link_at)}" alt="">` : "";
+    return `${head}<div class="pp-row ${i === lk.hl ? "hl" : ""}" data-lk-i="${i}" role="option" aria-selected="${on}">
+      ${box}${thumb}<span class="name">${esc(dropName(it))}</span><span class="meta2">${esc(url ? hostOf(url) : it.category || dropDay(localDay(it.created_at)))}</span></div>`;
+  }).join("") || `<div class="pp-empty">${lk.q ? "Nichts gefunden." : lk.kind === "tasks" ? "Keine offenen Aufgaben." : "Die Ablage ist leer."}</div>`;
+  const n = lk.picked.size;
+  document.getElementById("lk-n").innerHTML = `${n ? `${n} ausgewählt` : "Nichts ausgewählt"}<span class="keys"> · Enter hakt an, ⌘/Strg+Enter speichert</span>`;
+  list.querySelector(".hl")?.scrollIntoView({ block: "nearest" });
+}
+
+function toggleLinkPick(i) {
+  const entry = lk.items[i];
+  if (!entry) return;
+  lk.picked.has(entry.it.id) ? lk.picked.delete(entry.it.id) : lk.picked.add(entry.it.id);
+  lk.hl = i;
+  renderLinker();
+}
+
+function saveLinker() {
+  const add = [...lk.picked].filter((id) => !lk.initial.has(id)), remove = [...lk.initial].filter((id) => !lk.picked.has(id));
+  const ops = [];
+  if (lk.kind === "tasks") {
+    // je Drop nur die wirklich neuen Verknüpfungen, damit Rückgängig keine alten mitnimmt
+    for (const id of lk.sources) {
+      const fresh = add.filter((t) => !dropById(id)?.task_ids.includes(t));
+      if (fresh.length) ops.push({ drop_ids: [id], task_ids: fresh, unlink: false });
+    }
+    if (remove.length) ops.push({ drop_ids: lk.sources, task_ids: remove, unlink: true });
+  } else {
+    if (add.length) ops.push({ drop_ids: add, task_ids: lk.sources, unlink: false });
+    if (remove.length) ops.push({ drop_ids: remove, task_ids: lk.sources, unlink: true });
+  }
+  const done = lk.onDone;
+  document.getElementById("links").close();
+  if (!ops.length) return done?.();
+  const message = !remove.length ? "Verknüpft" : !add.length ? "Verknüpfung gelöst" : "Verknüpfungen geändert";
+  linkOps(ops, message).then(() => done?.());
+}
+
+async function linkOps(ops, message, undoable = true) {
+  try {
+    for (const op of ops) mergeDrops((await call("POST", "/api/links", op)).drops);
+    refreshLinks();
+    if (message) snackbar(message, undoable ? () => linkOps(ops.map((o) => ({ ...o, unlink: !o.unlink })), "Rückgängig gemacht", false) : null);
+  } catch (err) {
+    snackbar("Nicht gespeichert: " + err.message);
+  }
+}
+
+function mergeDrops(list) {
+  for (const nd of list || []) {
+    const d = dropById(nd.id);
+    d ? Object.assign(d, nd) : state.drops.push(nd);
+  }
+}
+
+/** Offene Dialoge (Drop, Aufgabe) und die Ansicht nach einer Änderung an Projekt oder Verknüpfungen nachziehen. */
+function refreshLinks() {
+  const box = document.getElementById("drop-links");
+  const d = box && dropById(Number(box.dataset.dropId));
+  if (d) box.outerHTML = dropTasks(d);
+  const td = document.getElementById("task-drops");
+  const t = td && taskById(Number(td.dataset.task));
+  if (t) td.outerHTML = taskDrops(t);
+  render();
+}
+
+/** Projekt für einen oder mehrere Drops setzen (null = keins), mit Rückgängig je altem Projekt. */
+async function setDropsProject(ids, path, undoable = true) {
+  const before = new Map();
+  for (const id of ids) { const p = dropById(id)?.project || ""; before.set(p, [...(before.get(p) || []), id]); }
+  try {
+    const res = await call("POST", "/api/drops/project", { ids, project: path || "" });
+    mergeDrops(res.drops);
+    refreshLinks();
+    const text = res.project ? `Projekt: ${projPretty(res.project)}` : "Ohne Projekt";
+    snackbar(text, undoable ? async () => { for (const [p, list] of before) await setDropsProject(list, p, false); snackbar("Rückgängig gemacht"); } : null);
+  } catch (err) {
+    snackbar("Nicht gespeichert: " + err.message);
+  }
+}
+
+{
+  const dlg = document.getElementById("links");
+  dlg.addEventListener("click", (e) => {
+    if (e.target === dlg) return dlg.close();
+    const t = e.target.closest("[data-lk-i], [data-lk-save], [data-lk-cancel]");
+    if (!t) return;
+    if (t.dataset.lkSave !== undefined) return saveLinker();
+    if (t.dataset.lkCancel !== undefined) return dlg.close();
+    toggleLinkPick(Number(t.dataset.lkI));
+  });
+  dlg.addEventListener("input", (e) => {
+    if (e.target.id !== "lk-q") return;
+    lk.q = e.target.value; lk.hl = lk.q.trim() ? 0 : -1;
+    renderLinker();
+  });
+  dlg.addEventListener("keydown", (e) => {
+    if (e.target.id !== "lk-q") return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = lk.items.length;
+      if (!n) return;
+      lk.hl = e.key === "ArrowDown" ? (lk.hl + 1) % n : (lk.hl <= 0 ? n - 1 : lk.hl - 1);
+      return renderLinker();
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (e.metaKey || e.ctrlKey || lk.hl < 0) return saveLinker();
+      toggleLinkPick(lk.hl);
+    }
+  });
 }
 
 const RENDERERS = {
@@ -1716,6 +2453,8 @@ function render() {
   // Das Eingabefeld der Ablage überlebt das Neuzeichnen samt Fokus und Cursor
   const capture = document.getElementById("drop-text");
   const caret = capture && document.activeElement === capture ? [capture.selectionStart, capture.selectionEnd] : null;
+  const act = document.activeElement, keep = act?.id && act !== capture && main.contains(act) && act.matches("input") ? act.id : null;
+  const keepCaret = keep && act.type === "search" ? [act.selectionStart, act.selectionEnd] : null;
   main.innerHTML = RENDERERS[state.view](tasks);
   main.dataset.rendered = state.view;
   restoreScroll(main);
@@ -1726,7 +2465,9 @@ function render() {
     growCapture(field);
     if (caret) { field.focus(); field.setSelectionRange(...caret); }
   }
+  if (keep) { const el = document.getElementById(keep); el?.focus(); if (keepCaret) el?.setSelectionRange(...keepCaret); }
   renderFocus();
+  if (document.getElementById("proj").open) renderProjects();
 }
 
 // --- Speichern ------------------------------------------------------------
@@ -1812,14 +2553,23 @@ function toggleDone(id) {
 
 // --- Bearbeiten -----------------------------------------------------------
 
+/** Eine Zeile im Detailblatt: Icon und Bezeichnung links, Wert rechts. */
+const propRow = (icon, label, value) => `<div class="prop"><span class="pk"><span class="icon">${icon}</span>${label}</span><div class="pv">${value}</div></div>`;
+const projValue = (path) => path
+  ? `<span class="dot" style="background:${projectColor(path)}"></span><span class="tx">${esc(projPretty(path))}</span>`
+  : `<span class="tx ph">Kein Projekt</span>`;
+// Projekt im Formular: Wert im versteckten Feld, gewählt im Projekt-Picker, gespeichert mit „Speichern“
+const projField = (path) => `<input type="hidden" name="project" value="${esc(path || "")}">
+  <button type="button" class="pv-btn" data-form-proj>${projValue(path)}</button>`;
+
 function openTask(id) {
   const t = state.tasks.find((x) => x.id === id);
   if (!t) return;
   const radio = (name, value, checked, inner) =>
     `<label><input type="radio" name="${name}" value="${value}" ${checked ? "checked" : ""}><span>${inner}</span></label>`;
-  const statusRadios = Object.entries(STATUS).map(([k, s]) =>
-    radio("status", k, t.status === k, `<span class="icon ${k === "done" ? "fill" : ""}" style="font-size:18px">${s.icon}</span>${s.label}`)).join("");
-  const prioRadios = [["none", "Keine"], ["low", PRIO.low], ["medium", PRIO.medium], ["high", PRIO.high]].map(([k, label]) =>
+  const statusPills = Object.entries(STATUS).map(([k, s]) =>
+    radio("status", k, t.status === k, `<span class="icon ${k === "done" ? "fill" : ""}">${s.icon}</span>${s.label}`)).join("");
+  const prioPills = [["none", "Keine"], ["low", PRIO.low], ["medium", PRIO.medium], ["high", PRIO.high]].map(([k, label]) =>
     radio("priority", k, (t.priority || "none") === k, k === "none" ? label : `<span class="icon fill prio ${k}">flag</span>${label}`)).join("");
   const questOptions = [`<option value="0">Keine Quest</option>`, ...state.quests
     .filter((q) => q.status === "active" || q.id === t.quest_id)
@@ -1829,44 +2579,78 @@ function openTask(id) {
   if (tracked) meta.push(`erfasst ${fmtDur(tracked)}`);
   if (t.updated_at !== t.created_at) meta.push(`geändert ${stamp(t.updated_at)}`);
   if (t.completed_at) meta.push(`erledigt ${stamp(t.completed_at)}`);
+  const clear = (attr, label) => `<button type="button" class="icon-btn clear" ${attr} title="${label}" aria-label="${label}"><span class="icon">close</span></button>`;
 
   const body = document.getElementById("dlg-body");
-  body.innerHTML = `<form class="dlg" id="edit" data-task="${t.id}" autocomplete="off">
-    <div class="dlg-head">
+  body.innerHTML = `<form class="sheet" id="edit" data-task="${t.id}" autocomplete="off">
+    <div class="sheet-head">
       <textarea class="title-input" name="title" rows="1" required placeholder="Titel">${esc(t.title)}</textarea>
-      <button type="button" class="icon-btn" data-close aria-label="Schließen"><span class="icon">close</span></button>
+      <div class="tools">
+        ${isOpen(t) ? `<button type="button" class="icon-btn" data-focus-open="${t.id}" title="Im Fokus-Modus öffnen" aria-label="Fokus"><span class="icon">center_focus_strong</span></button>` : ""}
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><span class="icon">close</span></button>
+      </div>
     </div>
-    <div class="segmented seg-status" role="radiogroup" aria-label="Status">${statusRadios}</div>
-    <div class="form">
-      <label class="f"><span class="icon">rocket_launch</span><select name="quest_id" aria-label="Quest">${questOptions}</select></label>
-      <div class="f"><span class="icon">event_available</span><span class="lbl">Geplant</span><div class="pair">
-        <input type="date" name="plan_date" value="${esc(t.plan_date || "")}" aria-label="Geplant für">
-      </div><button type="button" class="icon-btn" data-clear-plan title="Aus dem Plan nehmen" aria-label="Aus dem Plan nehmen"><span class="icon">event_busy</span></button></div>
-      <div class="f"><span class="icon">event</span><span class="lbl">Fällig</span><div class="pair">
-        <input type="date" name="due_date" value="${esc(t.due_date || "")}" aria-label="Fälligkeitsdatum">
-        <input type="time" name="due_time" value="${esc(t.due_time || "")}" aria-label="Uhrzeit">
-      </div><button type="button" class="icon-btn" data-clear-date title="Datum entfernen" aria-label="Datum entfernen"><span class="icon">event_busy</span></button></div>
-      <div class="f"><span class="icon">flag</span><div class="prio-row" role="radiogroup" aria-label="Priorität">${prioRadios}</div></div>
-      <label class="f"><span class="icon">folder</span><input name="project" list="project-list" value="${esc(t.project || "")}" placeholder="Projekt"></label>
-      <label class="f"><span class="icon">sell</span><input name="tags" value="${esc(t.tags.join(", "))}" placeholder="Tags, mit Komma getrennt"></label>
+    <div class="props">
+      ${propRow("check_circle", "Status", `<div class="pills" role="radiogroup" aria-label="Status">${statusPills}</div>`)}
+      ${propRow("event_available", "Geplant", `<input type="date" name="plan_date" value="${esc(t.plan_date || "")}" aria-label="Geplant für">${clear("data-clear-plan", "Aus dem Plan nehmen")}`)}
+      ${propRow("event", "Fällig", `<input type="date" name="due_date" value="${esc(t.due_date || "")}" aria-label="Fälligkeitsdatum">
+        <input type="time" name="due_time" value="${esc(t.due_time || "")}" aria-label="Uhrzeit">${clear("data-clear-date", "Frist entfernen")}`)}
+      ${propRow("flag", "Priorität", `<div class="pills" role="radiogroup" aria-label="Priorität">${prioPills}</div>`)}
+      ${propRow("rocket_launch", "Quest", `<select name="quest_id" aria-label="Quest">${questOptions}</select>`)}
+      ${propRow("folder", "Projekt", projField(t.project))}
+      ${propRow("sell", "Tags", `<input name="tags" value="${esc(t.tags.join(", "))}" placeholder="Tags, mit Komma getrennt" aria-label="Tags">`)}
     </div>
-    <textarea class="notes-input" name="notes" placeholder="Notizen">${esc(t.notes)}</textarea>
+    <section class="sheet-sec">
+      <h3><span class="icon">description</span>Notizen & Material
+        <button type="button" class="link-btn" data-task-link="${t.id}" title="Drops aus der Ablage verknüpfen"><span class="icon">add_link</span>Aus der Ablage</button></h3>
+      <textarea class="notes-input" name="notes" rows="2" placeholder="Notizen …" aria-label="Notizen">${esc(t.notes)}</textarea>
+      ${taskDrops(t)}
+    </section>
     <div class="form-error" id="form-error" hidden></div>
-    <div class="dlg-meta"><span class="icon" style="font-size:16px">info</span>${esc(meta.join(" · "))}</div>
-    <div class="dlg-actions">
+    <div class="sheet-foot">
       <button type="button" class="btn danger" data-delete>Löschen</button>
-      <span class="spacer"></span>
-      ${isOpen(t) ? `<button type="button" class="btn text" data-focus-open="${t.id}" title="Im Fokus-Modus öffnen"><span class="icon">center_focus_strong</span>Fokus</button>`
-        : `<button type="button" class="btn text" data-close>Abbrechen</button>`}
+      <span class="meta" title="${esc(meta.join(" · "))}">${esc(meta.join(" · "))}</span>
       <button type="submit" class="btn filled">Speichern</button>
     </div>
   </form>`;
   showForm(body);
 }
 
+/** Material einer Aufgabe: verknüpfte Drops unter den Notizen. Ein Klick öffnet den Drop. */
+function taskDrops(t) {
+  const list = state.drops.filter((d) => d.task_ids.includes(t.id)).sort((a, b) => a.archived - b.archived || b.id - a.id);
+  return `<div class="mat-list" id="task-drops" data-task="${t.id}">${list.map((d) => {
+    const pic = d.files.find((f) => f.kind === "image");
+    const url = d.link?.url || firstUrl(d.text);
+    return `<div class="ld-row"><button type="button" class="ld ${d.archived ? "archived" : ""}" data-drop="${d.id}">${pic ? `<img src="/files/${pic.id}/thumb" alt="">`
+      : `<span class="icon">${url ? "link" : d.files.length ? fileIcon(d.files[0]) : "description"}</span>`}
+      <span class="nm">${esc(dropName(d))}</span>${url ? `<small>${esc(hostOf(url))}</small>` : ""}</button>
+      <button type="button" class="icon-btn x" data-unlink="${d.id}:${t.id}" title="Verknüpfung lösen" aria-label="Verknüpfung lösen"><span class="icon">close</span></button></div>`;
+  }).join("")}</div>`;
+}
+
+/** Aufgaben eines Drops, im selben Stil wie das Material einer Aufgabe. */
+function dropTasks(d) {
+  const list = d.task_ids.map(taskById).filter(Boolean);
+  return `<div class="mat-list" id="drop-links" data-drop-id="${d.id}">${list.map((t) => {
+    const day = plannedFor(t) || t.due_date;
+    const sub = [t.project ? projLeaf(t.project) : "", day ? relDay(day) : ""].filter(Boolean).join(" · ");
+    return `<div class="ld-row"><button type="button" class="ld" data-id="${t.id}"><span class="icon status ${t.status} ${t.status === "done" ? "fill" : ""}">${STATUS[t.status].icon}</span>
+      <span class="nm">${esc(t.title)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</button>
+      <button type="button" class="icon-btn x" data-unlink="${d.id}:${t.id}" title="Verknüpfung lösen" aria-label="Verknüpfung lösen"><span class="icon">close</span></button></div>`;
+  }).join("") || `<div class="mat-empty">Noch mit keiner Aufgabe verknüpft.</div>`}</div>`;
+}
+
 /** Dialog mit mitwachsendem Titelfeld öffnen; Enter im Titel speichert. */
 function showForm(body) {
   const title = body.querySelector(".title-input");
+  // Detailblätter (Aufgabe, Drop) am Handy als Vollbild; Notizen wachsen mit dem Text
+  document.getElementById("dlg").classList.toggle("sheet-dlg", Boolean(body.querySelector(".sheet")));
+  for (const ta of body.querySelectorAll(".sheet .notes-input")) {
+    const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, innerHeight * 0.5) + "px"; };
+    ta.addEventListener("input", fit);
+    requestAnimationFrame(fit);
+  }
   const grow = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
   title?.addEventListener("input", grow);
   title?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); body.querySelector("form").requestSubmit(); } });
@@ -1952,7 +2736,7 @@ async function togglePlay(id) {
 
 /** Aufgaben für die Auswahl im Fokus: heutiger Plan, Quest-Arbeit zuerst. */
 function focusCandidates() {
-  const planned = sortTasks(state.tasks.filter((t) => isOpen(t) && plannedFor(t) === state.today));
+  const planned = dayOrder(state.tasks.filter((t) => isOpen(t) && plannedFor(t) === state.today));
   return [...planned.filter((t) => questById(t.quest_id)), ...planned.filter((t) => !questById(t.quest_id))];
 }
 
@@ -2031,6 +2815,7 @@ function updatePill() {
   const run = running();
   const t = run && taskById(run.task_id);
   pill.classList.toggle("running", Boolean(run));
+  pill.hidden = !run; // Fokus startet man an der Aufgabe; oben steht nur der laufende Timer
   pill.title = run ? "Fokus öffnen" : "Fokus-Modus";
   pill.innerHTML = run
     ? `<span class="pulse"></span><span class="clock">${fmtClock(taskSecs(run.task_id))}</span><span class="what">${esc(t?.title || "")}</span>`
@@ -2398,6 +3183,7 @@ async function openComposer(text = "") {
       <button type="button" class="icon-btn" data-close aria-label="Schließen"><span class="icon">close</span></button></div>
     <textarea class="notes-input compose-input" name="text" maxlength="4000" required
       placeholder="Beschreib, was zu tun ist – so, wie du es jemandem erzählen würdest.">${esc(text)}</textarea>
+    ${state.project ? `<div class="compose-proj"><span class="dot" style="background:${projectColor(state.project)}"></span>Landet in ${esc(state.project.replaceAll("/", " › "))}</div>` : ""}
     <div class="examples">${COMPOSE_EXAMPLES.map((x) => `<button type="button" class="chip" data-example="${esc(x)}">${esc(x)}</button>`).join("")}</div>
     <div class="agent-meta">${ready
       ? `<span class="icon fill">auto_awesome</span><span>${esc(cfg.model)} · ${esc(providerLabel)} füllt Titel, Beschreibung, Termine, Projekt und Quest aus.</span>`
@@ -2435,10 +3221,11 @@ async function submitCompose(form, useAgent) {
   try {
     if (useAgent) {
       btn.innerHTML = `<span class="spinner"></span>Wird angelegt …`;
-      ({ reply, tasks } = await call("POST", "/api/agent", { text }));
+      ({ reply, tasks } = await call("POST", "/api/agent", state.project ? { text, project: state.project } : { text }));
     } else {
       const [first, ...rest] = text.split("\n");
-      tasks = [await call("POST", "/api/tasks", { title: first.trim().slice(0, 200), notes: rest.join("\n").trim() })];
+      const project = state.project ? { project: state.project } : {};
+      tasks = [await call("POST", "/api/tasks", { title: first.trim().slice(0, 200), notes: rest.join("\n").trim(), ...project })];
       reply = "Aufgabe angelegt.";
     }
   } catch (e) {
@@ -2532,6 +3319,138 @@ const fileIcon = (f) => (f.kind === "image" ? "image" : f.kind === "pdf" ? "pict
 const fileChip = (f) => `<a class="file-chip" href="/files/${f.id}" target="_blank" rel="noopener" title="${esc(f.name)}">
   <span class="icon">${fileIcon(f)}</span><span class="nm">${esc(f.name)}</span><span class="sz">${fmtSize(f.size)}</span></a>`;
 
+// Projekt und verknüpfte Aufgabe eines Drops als Chips; die Aufgabe öffnet sich per Klick
+function dropLinks(d) {
+  const tasks = d.task_ids.map(taskById).filter(Boolean);
+  const label = d.project && projLabel(d.project);
+  return (tasks.length ? `<button class="tag" data-id="${tasks[0].id}" title="${esc(tasks.map((t) => t.title).join("\n"))}"><span class="icon">task_alt</span>${esc(tasks[0].title)}</button>` : "") +
+    (tasks.length > 1 ? `<span class="tag">+${tasks.length - 1}</span>` : "") +
+    (label ? `<span class="tag" title="${esc(d.project)}"><span class="dot" style="background:${projectColor(d.project)}"></span>${esc(label)}</span>` : "");
+}
+
+const DF_KINDS = [["text", "notes", "Nur Text"], ["link", "link", "Links"], ["image", "image", "Fotos"], ["doc", "description", "Dateien"]];
+const DF_FLAGS = [["pinned", "push_pin", "Angeheftet"], ["free", "link_off", "Ohne Aufgabe"], ["linked", "task_alt", "Mit Aufgabe"]];
+const dfLabel = (group, v) => group === "cats" ? v || "Unsortiert" : group === "tags" ? "#" + v
+  : (group === "kinds" ? DF_KINDS : DF_FLAGS).find(([k]) => k === v)?.[2] || v;
+
+function dropKinds(d) {
+  const k = new Set();
+  if (d.files.some((x) => x.kind === "image")) k.add("image");
+  if (d.files.some((x) => x.kind !== "image")) k.add("doc");
+  if (d.link || firstUrl(d.text)) k.add("link");
+  if (!k.size) k.add("text");
+  return k;
+}
+
+/** Drops, die vor den Filtern übrig bleiben: Archiv bzw. Ablage, gewähltes Projekt, Suchtext. */
+function dropPool() {
+  const q = state.query.trim().toLowerCase();
+  return state.drops.filter((d) => d.archived === state.dropArchive && (!state.project || inProject(d.project, state.project)) &&
+    (!q || d.text.toLowerCase().includes(q) || (d.title || "").toLowerCase().includes(q) || (d.category || "").toLowerCase().includes(q) ||
+      d.tags.some((t) => t.toLowerCase().includes(q)) || d.files.some((x) => x.name.toLowerCase().includes(q)) ||
+      `${d.link?.title || ""} ${d.link?.description || ""}`.toLowerCase().includes(q)));
+}
+
+/** Passt ein Drop zu den Filtern? skip lässt eine Gruppe aus, damit das Panel zählen kann, was eine Wahl dort ergäbe. */
+function dropPasses(d, skip) {
+  const F = state.dropF;
+  if (skip !== "kinds" && F.kinds.size) { const k = dropKinds(d); if (![...F.kinds].some((x) => k.has(x))) return false; }
+  if (skip !== "cats" && F.cats.size && !F.cats.has(d.category || "")) return false;
+  if (skip !== "tags" && F.tags.size && !d.tags.some((t) => F.tags.has(t))) return false;
+  if (skip !== "flags") for (const fl of F.flags) {
+    if (fl === "pinned" ? !d.pinned : fl === "free" ? d.task_ids.length : !d.task_ids.length) return false;
+  }
+  if (F.from || F.to) { const day = localDay(d.created_at); if ((F.from && day < F.from) || (F.to && day > F.to)) return false; }
+  return !F.suggest || d.suggestion === F.suggest;
+}
+
+const dfCount = () => { const F = state.dropF; return F.kinds.size + F.cats.size + F.tags.size + F.flags.size + (F.from || F.to ? 1 : 0) + (F.suggest ? 1 : 0) + (state.query.trim() ? 1 : 0); };
+const dfAttention = () => !state.dropArchive && state.drops.some((d) => !d.sorted_at && !d.archived) && !dropSorting().ready;
+const fmtShort = (iso) => parseDate(iso).toLocaleDateString("de-DE", { day: "numeric", month: "short" });
+
+function dfActiveChips() {
+  const F = state.dropF, x = `<span class="icon">close</span>`;
+  const chip = (key, label, dot) => `<button class="chip" aria-pressed="true" data-df-x="${esc(key)}" title="Filter entfernen">${dot ? `<span class="dot" style="background:${dot}"></span>` : ""}${esc(label)}${x}</button>`;
+  const out = [];
+  if (state.query.trim()) out.push(chip("q:", `„${state.query.trim()}“`));
+  if (F.from || F.to) out.push(chip("range:", F.from === F.to ? fmtShort(F.from) : `${F.from ? fmtShort(F.from) : "…"} – ${F.to ? fmtShort(F.to) : "heute"}`));
+  for (const g of ["kinds", "flags", "cats", "tags"]) for (const v of F[g]) out.push(chip(`${g}:${v}`, dfLabel(g, v), g === "cats" && v ? catColor(v) : ""));
+  if (F.suggest) out.push(chip("suggest:", `Vorschlag: ${F.suggest}`));
+  return out.join("");
+}
+
+/** Aufgeklappter Bereich unter der Werkzeugzeile: Filter, Kategorien, Archiv, Stand der KI-Sortierung. */
+function dfPanel(pool) {
+  const F = state.dropF, today = state.today || isoDate(new Date());
+  const opt = (group, v, label, n, icon, dot) => `<button class="chip ${n || F[group].has(v) ? "" : "zero"}" data-df="${esc(group)}:${esc(v)}" aria-pressed="${F[group].has(v)}">
+    ${icon ? `<span class="icon">${icon}</span>` : ""}${dot ? `<span class="dot" style="background:${dot}"></span>` : ""}${esc(label)} <span class="n">${n}</span></button>`;
+  const count = (group, fn) => pool.filter((d) => dropPasses(d, group) && fn(d)).length;
+  const sec = (title, inner, clearKey) => `<section class="df-sec"><h4>${title}${clearKey ? `<button class="link-btn" data-df-x="${clearKey}:*">leeren</button>` : ""}</h4>${inner}</section>`;
+  const opts = (inner) => `<div class="df-opts">${inner}</div>`;
+  const kinds = DF_KINDS.map(([k, icon, label]) => opt("kinds", k, label, count("kinds", (d) => dropKinds(d).has(k)), icon)).join("");
+  const flags = DF_FLAGS.map(([k, icon, label]) => opt("flags", k, label,
+    count("flags", (d) => (k === "pinned" ? d.pinned : k === "free" ? !d.task_ids.length : d.task_ids.length > 0)), icon)).join("");
+  const cats = [...dropCats(), ""].map((c) => [c, count("cats", (d) => (d.category || "") === c)])
+    .filter(([c, n]) => n || F.cats.has(c)).map(([c, n]) => opt("cats", c, c || "Unsortiert", n, "", c ? catColor(c) : "")).join("");
+  const tagN = new Map();
+  for (const d of pool) if (dropPasses(d, "tags")) for (const t of d.tags) tagN.set(t, (tagN.get(t) || 0) + 1);
+  for (const t of F.tags) if (!tagN.has(t)) tagN.set(t, 0);
+  const tags = [...tagN].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => opt("tags", t, "#" + t, n)).join("");
+  const ranges = [["Heute", today, today], ["7 Tage", addDays(today, -6), ""], ["30 Tage", addDays(today, -29), ""], ["Dieses Jahr", today.slice(0, 4) + "-01-01", ""]];
+  const quick = ranges.map(([label, from, to]) => `<button class="chip" data-df-range="${from}|${to}" aria-pressed="${F.from === from && F.to === to}">${label}</button>`).join("");
+  const waiting = state.drops.filter((d) => !d.sorted_at && !d.archived).length, sorting = dropSorting();
+  const status = !waiting || sorting.error ? "" : !sorting.ready
+    ? `<button class="btn text" data-settings="agent" title="Mit KI sortiert die App neue Drops selbst ein"><span class="icon">auto_awesome</span>KI einrichten<small>${waiting} unsortiert</small></button>`
+    : `<span class="df-status"><span class="spinner"></span>${plural(waiting, "Drop wird", "Drops werden")} einsortiert …</span>`;
+  const other = state.drops.filter((d) => d.archived !== state.dropArchive).length;
+  return `<div class="df-panel" id="df-panel"><div class="df-grid">
+    ${sec("Text & Zeitraum", `<label class="df-search"><span class="icon">search</span><input id="df-q" type="search" placeholder="Text enthält …" value="${esc(state.query)}" autocomplete="off"></label>
+      <div class="df-range" style="margin-top:8px"><input type="date" id="df-from" value="${F.from}" aria-label="Von"> – <input type="date" id="df-to" value="${F.to}" aria-label="Bis"></div>
+      ${opts(quick + (F.from || F.to ? `<button class="chip" data-df-range="|"><span class="icon">close</span>Kein Zeitraum</button>` : ""))}`)}
+    ${sec("Art", opts(kinds), F.kinds.size && "kinds")}
+    ${sec("Status", opts(flags), F.flags.size && "flags")}
+    ${sec("Kategorie", opts(cats), F.cats.size && "cats")}
+    ${tags ? sec("Tags", opts(tags), F.tags.size && "tags") : ""}
+    ${F.suggest ? sec("KI-Vorschlag", opts(`<button class="chip" aria-pressed="true" data-df-x="suggest:">${esc(F.suggest)}<span class="icon">close</span></button>`)) : ""}
+  </div>
+  <div class="df-foot">
+    <button class="btn text" data-drop-cats><span class="icon">category</span>Kategorien</button>
+    <button class="btn text" data-drop-archive-view><span class="icon">${state.dropArchive ? "inbox" : "archive"}</span>${state.dropArchive ? "Zurück zur Ablage" : "Archiv"}${other ? `<small>${other}</small>` : ""}</button>
+    ${status}<span class="grow"></span>
+    ${dfCount() ? `<button class="btn text" data-df-clear>Alles zurücksetzen</button>` : ""}
+    <button class="btn text" data-df-open><span class="icon">expand_less</span>Einklappen</button></div></div>`;
+}
+// Suchtext und Zeitraum im Bereich: sofort filtern
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "df-q") return;
+  state.query = e.target.value;
+  const q = document.getElementById("q"); q.value = state.query; q.closest(".search").classList.toggle("has-q", Boolean(state.query));
+  render();
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "df-from" || e.target.id === "df-to") { state.dropF[e.target.id === "df-from" ? "from" : "to"] = e.target.value; render(); }
+});
+
+function dfToggle(group, v) {
+  const F = state.dropF, set = F[group];
+  set.has(v) ? set.delete(v) : set.add(v);
+  if (group === "flags" && set.has(v)) set.delete(v === "free" ? "linked" : v === "linked" ? "free" : ""); // schließen sich aus
+}
+
+function dfRemove(key) {
+  const i = key.indexOf(":"), g = key.slice(0, i), v = key.slice(i + 1), F = state.dropF;
+  if (g === "q") { state.query = ""; const q = document.getElementById("q"); q.value = ""; q.closest(".search").classList.remove("has-q"); }
+  else if (g === "range") { F.from = ""; F.to = ""; }
+  else if (g === "suggest") F.suggest = "";
+  else if (v === "*") F[g].clear();
+  else F[g].delete(v);
+}
+
+function toggleDropSel(id) {
+  state.dropSel.has(id) ? state.dropSel.delete(id) : state.dropSel.add(id);
+  render();
+}
+
 // Kachel fürs Raster: oben ein Bild, wenn es eins gibt (Foto, PDF-Seite, Linkvorschau), darunter Text und Einordnung
 function dropTile(d) {
   const onlyLink = d.link && d.text.trim() === d.link.url;
@@ -2541,14 +3460,16 @@ function dropTile(d) {
   const text = onlyLink ? d.link.description || "" : d.text;
   const url = d.link?.url || firstUrl(d.text);
   const docs = d.files.filter((f) => f !== pic);
-  return `<div class="drop dt ${cover ? "has-cover" : ""}" data-drop="${d.id}" role="button" tabindex="0">
+  const sel = state.dropSel.has(d.id);
+  return `<div class="drop dt ${cover ? "has-cover" : ""} ${sel ? "sel" : ""}" data-drop="${d.id}" role="button" tabindex="0">
+    <button class="dt-check" data-drop-sel="${d.id}" aria-pressed="${sel}" title="Auswählen" aria-label="Auswählen"><span class="icon">check</span></button>
     ${cover ? `<div class="dt-cover"><img src="${cover}" alt="" loading="lazy">${d.files.length > 1 ? `<span class="dt-count"><span class="icon">attach_file</span>${d.files.length}</span>` : ""}</div>` : ""}
     <div class="dt-body">${d.pinned ? `<span class="icon fill dt-pin" title="Angeheftet">push_pin</span>` : ""}
       ${title ? `<div class="drop-title">${esc(title)}</div>` : ""}
       ${text ? `<div class="dt-text">${cover || title ? esc(text) : linkify(text)}</div>` : ""}
       ${!cover && docs.length ? `<div class="dt-docs">${docs.slice(0, 2).map((f) => `<span class="tag"><span class="icon">${f.kind === "pdf" ? "picture_as_pdf" : "description"}</span>${esc(f.name)}</span>`).join("")}</div>` : ""}</div>
     <div class="dt-foot">${url ? `<a class="dt-link" href="${esc(url)}" target="_blank" rel="noopener"><span class="icon">link</span>${esc(hostOf(url))}</a>` : ""}
-      <div class="meta">${catChip(d)}${d.tags.slice(0, 2).map((t) => `<button class="tag" data-drop-tag="${esc(t)}">#${esc(t)}</button>`).join("")}${d.tags.length > 2 ? `<span class="tag">+${d.tags.length - 2}</span>` : ""}</div></div>
+      <div class="meta">${dropLinks(d)}${catChip(d)}${d.tags.slice(0, 2).map((t) => `<button class="tag" data-drop-tag="${esc(t)}">#${esc(t)}</button>`).join("")}${d.tags.length > 2 ? `<span class="tag">+${d.tags.length - 2}</span>` : ""}</div></div>
   </div>`;
 }
 
@@ -2563,53 +3484,23 @@ function dropNotices() {
   if (waiting && sorting.error) {
     html += `<div class="notice bad"><span class="icon">error</span><span class="grow">Einsortieren pausiert: ${esc(sorting.error)}</span>
       <button class="btn text" data-drop-resort>Erneut versuchen</button></div>`;
-  } else if (waiting && !sorting.ready) {
-    html += `<div class="notice"><span class="icon">auto_awesome</span><span class="grow">${plural(waiting, "Drop ist", "Drops sind")} noch unsortiert. Mit dem KI-Assistenten wird automatisch einsortiert.</span>
-      <button class="btn text" data-settings="agent">KI einrichten</button></div>`;
-  } else if (waiting > 1) {
-    html += `<div class="notice"><span class="spinner"></span><span class="grow">${plural(waiting, "Drop wird", "Drops werden")} einsortiert …</span></div>`;
   }
   return html;
 }
 
 function renderDrops() {
+  for (const id of state.dropSel) if (!dropById(id)) state.dropSel.delete(id);
+  document.body.classList.toggle("selecting", state.dropSel.size > 0);
   const q = state.query.trim().toLowerCase();
   const view = state.dropArchive ? "time" : state.dropView;
-  const f = view === "tag" ? "" : state.dropFilter; // in der Tag-Ansicht filtert die Tag-Leiste
-  const base = state.drops.filter((d) => d.archived === state.dropArchive &&
-    (!q || d.text.toLowerCase().includes(q) || (d.title || "").toLowerCase().includes(q) || (d.category || "").toLowerCase().includes(q) ||
-      d.tags.some((t) => t.toLowerCase().includes(q)) || d.files.some((x) => x.name.toLowerCase().includes(q)) ||
-      `${d.link?.title || ""} ${d.link?.description || ""}`.toLowerCase().includes(q)));
-  const pool = base.filter((d) => !state.dropTag || d.tags.includes(state.dropTag));
-  const hasImage = (d) => d.files.some((x) => x.kind === "image"), hasDoc = (d) => d.files.some((x) => x.kind !== "image");
-  const passes = (d) => !f || (f === "unsorted" ? !d.category : f === "pinned" ? d.pinned : f === "images" ? hasImage(d) : f === "docs" ? hasDoc(d)
-    : f.startsWith("cat:") ? d.category === f.slice(4) : f.startsWith("suggest:") ? d.suggestion === f.slice(8) : true);
-  const list = pool.filter(passes).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
-
-  const count = (fn) => pool.filter(fn).length;
-  const chip = (key, label, n, dot) => `<button class="chip" data-drop-filter="${esc(key)}" aria-pressed="${f === key}">
-    ${dot ? `<span class="dot" style="background:${dot}"></span>` : ""}${esc(label)} <span class="n">${n}</span></button>`;
-  const pinnedN = count((d) => d.pinned), unsortedN = count((d) => !d.category), imagesN = count(hasImage), docsN = count(hasDoc);
-  // Tag-Ansicht: statt der Kategorien eine Leiste mit allen Tags, die häufigsten zuerst
-  const tagCounts = new Map();
-  for (const d of base) for (const t of d.tags) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
-  const tagChip = (t, label, n) => `<button class="chip" data-drop-tag="${esc(t)}" aria-pressed="${(state.dropTag || "") === t}">${esc(label)} <span class="n">${n}</span></button>`;
-  const chips = view === "tag" ? [tagChip("", "Alle", base.length),
-    ...[...tagCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => tagChip(t, "#" + t, n))].join("") : [
-    chip("", "Alle", pool.length),
-    pinnedN ? chip("pinned", "Angeheftet", pinnedN) : "",
-    imagesN ? chip("images", "Fotos", imagesN) : "",
-    docsN ? chip("docs", "Dateien", docsN) : "",
-    ...dropCats().map((c) => [c, count((d) => d.category === c)]).filter(([c, n]) => n || f === "cat:" + c).map(([c, n]) => chip("cat:" + c, c, n, catColor(c))),
-    unsortedN ? chip("unsorted", "Unsortiert", unsortedN) : "",
-    f.startsWith("suggest:") ? chip(f, `Vorschlag: ${f.slice(8)}`, list.length) : "",
-    state.dropTag ? `<button class="chip" data-drop-tag="" aria-pressed="true">#${esc(state.dropTag)}<span class="icon" style="font-size:16px">close</span></button>` : "",
-  ].join("");
+  const pool = dropPool();
+  const list = pool.filter((d) => dropPasses(d)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+  const F = state.dropF, filtered = dfCount() > 0;
 
   // Buckets: je Kategorie oder je Tag ein Stapel, neueste zuerst; ein Drop mit mehreren Tags steht in mehreren
   // Ein gewählter Tag zeigt in der Tag-Ansicht seine Drops als Liste statt als Spalten
   let buckets = "";
-  if (view !== "time" && list.length && !(view === "tag" && state.dropTag)) {
+  if (view !== "time" && list.length && !(view === "tag" && F.tags.size)) {
     const groups = new Map();
     const put = (key, d) => (groups.get(key) || groups.set(key, []).get(key)).push(d);
     if (view === "cat") {
@@ -2631,7 +3522,7 @@ function renderDrops() {
   }
 
   // Angeheftete oben, der Rest nach Tagen wie im Chatverlauf – neueste zuerst
-  const pinned = f ? [] : list.filter((d) => d.pinned);
+  const pinned = filtered ? [] : list.filter((d) => d.pinned);
   const rest = list.filter((d) => !pinned.includes(d)).slice(0, state.dropLimit);
   const days = new Map();
   for (const d of rest) { const day = localDay(d.created_at); days.has(day) ? days.get(day).push(d) : days.set(day, [d]); }
@@ -2643,29 +3534,33 @@ function renderDrops() {
     const empty = !state.drops.some((d) => d.archived === state.dropArchive);
     body = `<div class="empty"><span class="icon">${empty ? "inbox" : "search_off"}</span>
       <h3>${empty ? (state.dropArchive ? "Archiv ist leer" : "Deine Ablage ist leer") : "Nichts gefunden"}</h3>
-      <p>${empty ? (state.dropArchive ? "Archivierte Drops erscheinen hier." : "Schreib oben etwas rein oder teil einen Link aus einer anderen App.") : "Kein Drop passt zu deinem Filter."}</p></div>`;
+      <p>${empty ? (state.dropArchive ? "Archivierte Drops erscheinen hier." : "Schreib oben etwas rein oder teil einen Link aus einer anderen App.") : "Kein Drop passt zu deinem Filter."}</p>
+      ${!empty && filtered ? `<button class="btn outlined" data-df-clear>Filter zurücksetzen</button>` : ""}</div>`;
   }
 
+  // Oben nur zwei Zeilen: das Notizfeld (bzw. im Archiv ein Hinweis) und Ansicht · Filter; aktive Filter als Chips darunter
   return `<div class="wrap" style="max-width:1180px">
-    <div class="page-head"><div><h1>${state.dropArchive ? "Archiv" : "Ablage"}</h1>
-      <p class="sub">${state.dropArchive ? "Erledigtes und Aussortiertes – durchsuchbar, aber aus dem Weg." : "Alles, was du dir merken willst – automatisch einsortiert."}</p></div>
-      <span class="grow"></span>
-      <button class="btn text" data-drop-cats><span class="icon">sell</span>Kategorien</button>
-      <button class="btn text" data-drop-archive-view><span class="icon">${state.dropArchive ? "arrow_back" : "archive"}</span>${state.dropArchive ? "Zur Ablage" : "Archiv"}</button></div>
-    ${state.dropArchive ? "" : `<form class="capture" id="drop-form" autocomplete="off">
+    ${state.dropArchive ? `<div class="archive-bar"><span class="icon">archive</span><span class="grow">Archiv – durchsuchbar, aber aus dem Weg.</span>
+      <button class="btn text" data-drop-archive-view><span class="icon">arrow_back</span>Zur Ablage</button></div>` : `<form class="capture" id="drop-form" autocomplete="off">
       <label class="icon-btn" title="Foto oder Datei anhängen" aria-label="Foto oder Datei anhängen"><span class="icon">attach_file</span>
         <input type="file" id="drop-files" multiple hidden></label>
       <div class="capture-main"><div class="pending">${pendingFiles()}</div>
-        <textarea id="drop-text" name="text" rows="1" maxlength="20000" placeholder="Notiz an mich …" aria-label="Neuer Drop"></textarea></div>
+        <textarea id="drop-text" name="text" rows="1" maxlength="20000" placeholder="${state.project ? `Notiz für ${esc(projLeaf(state.project))} …` : "Notiz an mich …"}" aria-label="Neuer Drop"></textarea></div>
       <button class="icon-btn send" type="submit" title="Ablegen (Enter)" aria-label="Ablegen" ${state.dropSending ? "disabled" : ""}>
         ${state.dropSending ? `<span class="spinner"></span>` : `<span class="icon">send</span>`}</button></form>`}
-    ${state.dropArchive ? "" : dropNotices()}
     <div class="drop-tools">${state.dropArchive ? "" : `<div class="segmented" role="group" aria-label="Ansicht">${[["time", "schedule", "Chronologisch"], ["cat", "view_kanban", "Kategorien"], ["tag", "sell", "Tags"]]
-      .map(([key, icon, label]) => `<button data-drop-view="${key}" aria-pressed="${view === key}" title="${label}"><span class="icon">${icon}</span><span class="label">${label}</span></button>`).join("")}</div>`}
-      <button class="btn text" data-drop-bar aria-expanded="${state.dropBarOpen}" title="Alle Filter zeigen"><span class="icon">tune</span>${view === "tag" ? "Tags" : "Filter"}<span class="icon">${state.dropBarOpen ? "expand_less" : "expand_more"}</span></button></div>
-    <div class="drop-bar ${state.dropBarOpen ? "open" : ""}">${chips}</div>
+      .map(([key, icon, label]) => `<button data-drop-view="${key}" aria-pressed="${view === key}" title="${label}" aria-label="${label}"><span class="icon">${icon}</span></button>`).join("")}</div>`}
+      <button class="chip filter-btn" data-df-open aria-pressed="${filtered}" aria-expanded="${state.dfOpen}" title="Filter, Kategorien, Archiv">
+        <span class="icon">tune</span>Optionen${filtered ? ` <span class="n">${dfCount()}</span>` : ""}${dfAttention() && !state.dfOpen ? `<span class="alert" title="Unsortierte Drops"></span>` : ""}<span class="icon chev">expand_more</span></button>
+      ${filtered ? `<span class="count-note">${plural(list.length, "Treffer", "Treffer")}</span>` : ""}</div>
+    ${state.dfOpen ? dfPanel(pool) : filtered ? `<div class="df-active">${dfActiveChips()}<button class="btn text" data-df-clear>Alle zurücksetzen</button></div>` : ""}
+    ${state.dropArchive ? "" : dropNotices()}
     ${buckets ? "" : body}
-  </div>${buckets}`;
+  </div>${buckets}${state.dropSel.size ? `<div class="sel-bar" role="toolbar" aria-label="Auswahl">
+    <span class="n">${state.dropSel.size} ausgewählt</span>
+    <button class="btn text" data-sel-proj><span class="icon">folder</span>Projekt</button>
+    <button class="btn filled" data-sel-link><span class="icon">add_link</span>Verknüpfen</button>
+    <button class="icon-btn" data-sel-clear title="Auswahl aufheben (Esc)" aria-label="Auswahl aufheben"><span class="icon">close</span></button></div>` : ""}`;
 }
 
 // Ausgewählte Dateien warten mit Vorschau im Eingabefeld, bis abgelegt wird
@@ -2696,7 +3591,7 @@ async function postForm(url, form) {
 }
 
 /** Ein Drop als Formular (Text + Dateien); viele oder große Dateien gehen in Portionen hinterher. */
-async function uploadDrop(text, files, source = "app") {
+async function uploadDrop(text, files, source = "app", project = null) {
   const portions = [];
   for (const f of files) {
     const last = portions.at(-1);
@@ -2706,6 +3601,7 @@ async function uploadDrop(text, files, source = "app") {
   const first = new FormData();
   first.append("text", text);
   first.append("source", source);
+  if (project) first.append("project", project);
   for (const f of portions.shift() || []) first.append("files", f, f.name);
   let drop = await postForm("/api/drops", first);
   for (const portion of portions) {
@@ -2724,7 +3620,8 @@ async function submitDrop(form) {
   state.dropSending = true;
   render();
   try {
-    const d = files.length ? await uploadDrop(text, files) : await call("POST", "/api/drops", { text });
+    const project = state.project; // im gewählten Projekt abgelegt = gehört dazu
+    const d = files.length ? await uploadDrop(text, files, "app", project) : await call("POST", "/api/drops", { text, ...(project ? { project } : {}) });
     state.dropDraft = "";
     state.dropFiles = [];
     if (!dropById(d.id)) state.drops.push(d);
@@ -2797,29 +3694,36 @@ function openDrop(id) {
   const meta = [`Nr. ${d.id}`, stamp(d.created_at), DROP_SOURCES[d.source]];
   if (d.updated_at !== d.created_at) meta.push(`geändert ${stamp(d.updated_at)}`);
   const body = document.getElementById("dlg-body");
-  body.innerHTML = `<form class="dlg" id="drop-edit" data-drop-id="${d.id}" autocomplete="off">
-    <div class="dlg-head">
+  body.innerHTML = `<form class="sheet" id="drop-edit" data-drop-id="${d.id}" autocomplete="off">
+    <div class="sheet-head">
       <textarea class="title-input" name="title" rows="1" placeholder="Überschrift (optional)">${esc(d.title || "")}</textarea>
       <input type="hidden" name="pinned" value="${d.pinned ? "1" : ""}">
-      <button type="button" class="icon-btn" data-drop-pin="${d.id}" title="Anheften" aria-label="Anheften" aria-pressed="${d.pinned}"><span class="icon ${d.pinned ? "fill" : ""}">push_pin</span></button>
-      <button type="button" class="icon-btn" data-close aria-label="Schließen"><span class="icon">close</span></button>
+      <div class="tools">
+        <button type="button" class="icon-btn" data-drop-pin="${d.id}" title="Anheften" aria-label="Anheften" aria-pressed="${d.pinned}"><span class="icon ${d.pinned ? "fill" : ""}">push_pin</span></button>
+        <button type="button" class="icon-btn" data-drop-archive="${d.id}" title="${d.archived ? "Zurückholen" : "Archivieren"}" aria-label="${d.archived ? "Zurückholen" : "Archivieren"}"><span class="icon">${d.archived ? "unarchive" : "archive"}</span></button>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><span class="icon">close</span></button>
+      </div>
     </div>
-    ${d.files.length ? `<div class="attachments">${d.files.map((f) => `<div class="att">${fileChip(f).replace('<span class="icon">image</span>', `<img src="/files/${f.id}/thumb" alt="">`)}
-      <button type="button" class="icon-btn" data-file-delete="${f.id}" title="Anhang entfernen" aria-label="${esc(f.name)} entfernen"><span class="icon">close</span></button></div>`).join("")}</div>` : ""}
-    <textarea class="notes-input drop-input" name="text" ${d.files.length ? "" : "required"} maxlength="20000" placeholder="${d.files.length ? "Notiz zum Anhang (optional)" : ""}">${esc(d.text)}</textarea>
+    <div class="props">
+      ${propRow("category", "Kategorie", `<select name="category" aria-label="Kategorie">${options}</select>`)}
+      ${propRow("sell", "Tags", `<input name="tags" value="${esc(d.tags.join(", "))}" placeholder="Tags, mit Komma getrennt" aria-label="Tags">`)}
+      ${propRow("folder", "Projekt", projField(d.project))}
+    </div>
     ${d.suggestion ? `<div class="notice"><span class="icon fill">auto_awesome</span><span class="grow">Die KI schlägt die neue Kategorie <b>${esc(d.suggestion)}</b> vor.</span>
       <button type="button" class="btn outlined" data-cat-accept="${esc(d.suggestion)}">Übernehmen</button></div>` : ""}
-    <div class="form">
-      <label class="f"><span class="icon">folder</span><select name="category" aria-label="Kategorie">${options}</select></label>
-      <label class="f"><span class="icon">sell</span><input name="tags" value="${esc(d.tags.join(", "))}" placeholder="Tags, mit Komma getrennt"></label>
-    </div>
+    ${d.files.length ? `<div class="attachments">${d.files.map((f) => `<div class="att">${fileChip(f).replace('<span class="icon">image</span>', `<img src="/files/${f.id}/thumb" alt="">`)}
+      <button type="button" class="icon-btn" data-file-delete="${f.id}" title="Anhang entfernen" aria-label="${esc(f.name)} entfernen"><span class="icon">close</span></button></div>`).join("")}</div>` : ""}
+    <textarea class="notes-input drop-input" name="text" ${d.files.length ? "" : "required"} maxlength="20000" placeholder="${d.files.length ? "Notiz zum Anhang (optional)" : "Notiz"}" aria-label="Text">${esc(d.text)}</textarea>
+    <section class="sheet-sec">
+      <h3><span class="icon">task_alt</span>Aufgaben
+        <button type="button" class="link-btn" data-drop-task="${d.id}" title="Neue Aufgabe daraus anlegen und verknüpfen"><span class="icon">add_task</span>Neue Aufgabe</button>
+        <button type="button" class="link-btn" data-drop-link="${d.id}" style="margin-left:0"><span class="icon">add_link</span>Verknüpfen</button></h3>
+      ${dropTasks(d)}
+    </section>
     <div class="form-error" id="form-error" hidden></div>
-    <div class="dlg-meta"><span class="icon" style="font-size:16px">info</span>${esc(meta.join(" · "))}</div>
-    <div class="dlg-actions drop-actions">
+    <div class="sheet-foot">
       <button type="button" class="btn danger" data-drop-delete>Löschen</button>
-      <span class="spacer"></span>
-      <button type="button" class="btn text" data-drop-task="${d.id}" title="Als Aufgabe anlegen"><span class="icon">add_task</span>Aufgabe</button>
-      <button type="button" class="btn text" data-drop-archive="${d.id}"><span class="icon">${d.archived ? "unarchive" : "archive"}</span>${d.archived ? "Zurückholen" : "Archivieren"}</button>
+      <span class="meta" title="${esc(meta.join(" · "))}">${esc(meta.join(" · "))}</span>
       <button type="submit" class="btn filled">Speichern</button>
     </div>
   </form>`;
@@ -2849,16 +3753,14 @@ function submitDropEdit(form, extra = {}) {
     title: f.get("title").trim(), text: f.get("text").trim(), category: f.get("category"),
     tags: [...new Set(f.get("tags").split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean))],
     pinned: Boolean(f.get("pinned")),
+    project: f.get("project") || "",
   };
-  if (!values.text && !d?.files.length) {
-    const err = document.getElementById("form-error");
-    err.textContent = "Der Text darf nicht leer sein.";
-    err.hidden = false;
-    return;
-  }
+  const err = document.getElementById("form-error");
+  const fail = (text) => { err.textContent = text; err.hidden = false; };
+  if (!values.text && !d?.files.length) return fail("Der Text darf nicht leer sein.");
   document.getElementById("dlg").close();
   if (!d) return;
-  const current = { title: d.title || "", text: d.text, category: d.category || "", tags: d.tags, pinned: d.pinned, archived: d.archived };
+  const current = { title: d.title || "", text: d.text, category: d.category || "", tags: d.tags, pinned: d.pinned, archived: d.archived, project: d.project || "" };
   const changed = Object.fromEntries(Object.entries({ ...values, ...extra }).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(current[k])));
   if (!Object.keys(changed).length) return;
   const undo = Object.fromEntries(Object.keys(changed).map((k) => [k, current[k]]));
@@ -2897,9 +3799,11 @@ async function dropToTask(id) {
   const title = (d.title || first || d.files[0]?.name || "Aus der Ablage").trim().slice(0, 200);
   const notes = d.title ? d.text : rest.join("\n").trim();
   try {
-    const task = await call("POST", "/api/tasks", { title, notes });
+    const task = await call("POST", "/api/tasks", { title, notes, ...(d.project ? { project: d.project } : {}) });
     mergeTasks([task]);
-    snackbar("Aufgabe angelegt", () => openTask(task.id), "Öffnen");
+    mergeDrops((await call("POST", "/api/links", { drop_ids: [id], task_ids: [task.id] })).drops); // Drop bleibt an der Aufgabe hängen
+    render();
+    snackbar("Aufgabe angelegt und verknüpft", () => openTask(task.id), "Öffnen");
   } catch (err) {
     snackbar("Nicht angelegt: " + err.message);
   }
@@ -2926,7 +3830,7 @@ async function categoryAction(action, name, newName, message) {
   try {
     const res = await mutate("POST", `/api/drop-categories/${action}`, { name, new_name: newName }, message);
     state.settings.drop_categories = res.categories;
-    if (action === "accept") state.dropFilter = "cat:" + (res.categories.find((c) => c.toLowerCase() === name.toLowerCase()) || name);
+    if (action === "accept") { state.dropF.suggest = ""; state.dropF.cats = new Set([res.categories.find((c) => c.toLowerCase() === name.toLowerCase()) || name]); }
     render();
     if (document.querySelector("#dlg[open] .cats")) openDropCats();
   } catch {}
@@ -3272,11 +4176,28 @@ async function logoutEverywhere(btn) {
 
 // --- Ziehen (Board: Status, Kalender: Datum, Planen: Tag) -------------------------------
 
-const drag = { el: null, id: null, x0: 0, y0: 0, dx: 0, dy: 0, type: "", active: false, timer: 0, ghost: null, target: null, suppressClick: false, renderPending: false };
+const drag = { el: null, id: null, role: "", x0: 0, y0: 0, dx: 0, dy: 0, type: "", active: false, timer: 0, ghost: null, target: null, slot: null, mark: null, suppressClick: false, renderPending: false };
 
 function dropTargetAt(x, y) {
   const el = document.elementFromPoint(x, y);
-  return el ? el.closest("[data-drop-status], .day[data-day], [data-drop-plan]") : null;
+  const target = el ? el.closest("[data-drop-status], .day[data-day], [data-drop-day], [data-drop-plan], [data-sort]") : null;
+  // In Heute nur innerhalb des eigenen Abschnitts umsortieren (Quest-Arbeit bleibt Quest-Arbeit)
+  return target?.dataset.sort === "today" && !target.contains(drag.el) ? null : target;
+}
+
+/** Wo in einer sortierbaren Liste die Aufgabe landen würde: vor dem ersten Eintrag, dessen Mitte unterhalb liegt. */
+function sortSlot(list, y) {
+  const items = [...list.querySelectorAll("[data-sort-id]")].filter((el) => el !== drag.el);
+  const before = items.find((el) => { const r = el.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
+  return { list, before, items };
+}
+
+function markSlot(slot) {
+  const [el, cls] = !slot ? [null, ""] : slot.before ? [slot.before, "drop-before"] : [slot.items.at(-1), "drop-after"];
+  if (drag.mark?.[0] === el && drag.mark?.[1] === cls) return;
+  drag.mark?.[0]?.classList.remove(drag.mark[1]);
+  el?.classList.add(cls);
+  drag.mark = el ? [el, cls] : null;
 }
 
 function startDrag(x, y) {
@@ -3305,9 +4226,11 @@ function moveDrag(x, y) {
   const target = dropTargetAt(x, y);
   if (target !== drag.target) {
     drag.target?.classList.remove("drop-target");
-    target?.classList.add("drop-target");
+    if (target?.dataset.sort !== "today") target?.classList.add("drop-target");
     drag.target = target;
   }
+  drag.slot = target?.dataset.sort ? sortSlot(target, y) : null;
+  markSlot(drag.slot);
   edgeScroll();
 }
 
@@ -3331,19 +4254,63 @@ function edgeScroll() {
 
 function finishDrag() {
   const t = state.tasks.find((x) => x.id === drag.id);
-  const target = drag.target;
+  const { target, role, slot } = drag;
+  const before = slot && [...document.querySelectorAll(`[data-sort="${slot.list.dataset.sort}"] [data-sort-id]`)].map((el) => Number(el.dataset.sortId));
   resetDrag();
   drag.suppressClick = true;
   setTimeout(() => { drag.suppressClick = false; }, 50);
   if (!t || !target) return;
+  if (slot) return reorder(t, slot, before);
   const status = target.dataset.dropStatus;
-  const day = target.dataset.day;
+  const day = target.dataset.day || target.dataset.dropDay;
   if (status && status !== t.status) saveTask(t.id, { status }, `Verschoben nach „${STATUS[status].label}“`);
-  if (day && day !== t.due_date) saveTask(t.id, { due_date: day }, `Verschoben auf ${longDate(day)}`);
+  if (day) {
+    // Kalender: eine Frist verschiebt die Frist, alles andere den geplanten Tag
+    const due = (role || (state.calShow === "due" ? "due" : "plan")) === "due";
+    if (day !== (due ? t.due_date : calPlanDay(t))) {
+      saveTask(t.id, due ? { due_date: day } : { plan_date: day }, due ? `Frist auf ${longDate(day)}` : `Eingeplant für ${relDay(day)}`);
+    }
+  }
   const plan = target.dataset.dropPlan;
   if (plan !== undefined && plan !== (t.plan_date || "")) {
     saveTask(t.id, { plan_date: plan }, plan ? `Eingeplant für ${relDay(plan)}` : "Aus dem Plan genommen");
   }
+}
+
+/** Neue Reihenfolge eines Tages: in Heute über beide Abschnitte, in Planen je Tagesspalte (auch von einem anderen Tag aus). */
+async function reorder(t, { list, before: next }, previous) {
+  const day = list.dataset.dropPlan; // undefined in Heute
+  const lists = day === undefined ? [...document.querySelectorAll('[data-sort="today"]')] : [list];
+  const ids = lists.flatMap((l) => {
+    const own = [...l.querySelectorAll("[data-sort-id]")].map((el) => Number(el.dataset.sortId)).filter((id) => id !== t.id);
+    if (l !== list) return own;
+    const at = next ? own.indexOf(Number(next.dataset.sortId)) : own.length;
+    return [...own.slice(0, at), t.id, ...own.slice(at)];
+  });
+  const move = day !== undefined && day !== calPlanDay(t);
+  if (!move && JSON.stringify(ids) === JSON.stringify(previous.filter((id) => ids.includes(id)))) return;
+  const old = { plan_date: t.plan_date, orders: ids.map((id) => [id, taskById(id)?.plan_order]) };
+  ids.forEach((id, i) => { const x = taskById(id); if (x) x.plan_order = i; });
+  if (move) t.plan_date = day;
+  render();
+  try {
+    await call("POST", "/api/tasks/order", move ? { ids, task_id: t.id, plan_date: day } : { ids });
+    snackbar(move ? `Eingeplant für ${relDay(day)}` : "Reihenfolge geändert", move
+      ? () => saveTask(t.id, { plan_date: old.plan_date || "" }, "Rückgängig gemacht", false)
+      : () => setOrder(previous.filter((id) => taskById(id) && ids.includes(id))));
+  } catch (err) {
+    for (const [id, o] of old.orders) { const x = taskById(id); if (x) x.plan_order = o; }
+    t.plan_date = old.plan_date;
+    render();
+    snackbar("Nicht gespeichert: " + err.message);
+  }
+}
+
+async function setOrder(ids) {
+  ids.forEach((id, i) => { const x = taskById(id); if (x) x.plan_order = i; });
+  render();
+  try { await call("POST", "/api/tasks/order", { ids }); snackbar("Rückgängig gemacht"); }
+  catch (err) { snackbar("Nicht gespeichert: " + err.message); resync(); }
 }
 
 function resetDrag() {
@@ -3352,16 +4319,17 @@ function resetDrag() {
   drag.ghost?.remove();
   drag.el?.classList.remove("drag-source");
   drag.target?.classList.remove("drop-target");
+  markSlot(null);
   document.body.classList.remove("dragging");
   const pending = drag.renderPending;
-  Object.assign(drag, { el: null, id: null, active: false, ghost: null, target: null, renderPending: false });
+  Object.assign(drag, { el: null, id: null, role: "", active: false, ghost: null, target: null, slot: null, renderPending: false });
   if (pending) render();
 }
 
 document.addEventListener("pointerdown", (e) => {
   const el = e.target.closest("[data-drag]");
   if (!el || e.button > 0 || e.target.closest("[data-toggle]")) return;
-  Object.assign(drag, { el, id: Number(el.dataset.drag), x0: e.clientX, y0: e.clientY, type: e.pointerType, active: false });
+  Object.assign(drag, { el, id: Number(el.dataset.drag), role: el.dataset.role || "", x0: e.clientX, y0: e.clientY, type: e.pointerType, active: false });
   // Touch: erst nach langem Drücken ziehen, damit normales Scrollen funktioniert
   if (e.pointerType !== "mouse") drag.timer = setTimeout(() => startDrag(drag.x0, drag.y0), 380);
 });
@@ -3381,6 +4349,45 @@ document.addEventListener("touchmove", (e) => {
   if (p) moveDrag(p.clientX, p.clientY);
 }, { passive: false });
 document.addEventListener("touchend", () => { if (drag.active) finishDrag(); });
+// Ablage am Handy: langes Drücken auf eine Kachel startet die Auswahl
+{
+  let timer = 0;
+  document.addEventListener("pointerdown", (e) => {
+    clearTimeout(timer);
+    const tile = e.target.closest?.(".drop.dt");
+    if (!tile || e.pointerType === "mouse" || e.target.closest("a, button")) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const off = () => ["pointermove", "pointerup", "pointercancel"].forEach((t) => document.removeEventListener(t, cancel));
+    const cancel = (ev) => {
+      if (ev.type === "pointermove" && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 10) return;
+      clearTimeout(timer); off();
+    };
+    ["pointermove", "pointerup", "pointercancel"].forEach((t) => document.addEventListener(t, cancel));
+    timer = setTimeout(() => {
+      off();
+      navigator.vibrate?.(12);
+      drag.suppressClick = true; // der Klick nach dem Loslassen soll den Drop nicht öffnen
+      setTimeout(() => { drag.suppressClick = false; }, 700);
+      toggleDropSel(Number(tile.dataset.drop));
+    }, 450);
+  });
+  document.addEventListener("contextmenu", (e) => { if (e.target.closest?.(".drop.dt") && matchMedia("(hover: none)").matches) e.preventDefault(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.view === "drops" && state.dropSel.size && !document.querySelector("dialog[open]")) { state.dropSel.clear(); render(); }
+  });
+}
+
+// Kalender „Beides“: Überfahren hebt geplanten Tag und Frist derselben Aufgabe hervor
+document.addEventListener("pointerover", (e) => {
+  const cal = document.querySelector(".cal");
+  if (!cal || drag.active) return;
+  const id = e.target.closest?.(".cal .pill[data-twin]")?.dataset.id || "";
+  if ((cal.dataset.link || "") === id) return;
+  cal.dataset.link = id;
+  cal.classList.toggle("linking", Boolean(id));
+  for (const p of cal.querySelectorAll(".pill.twin")) p.classList.remove("twin");
+  if (id) for (const p of cal.querySelectorAll(`.pill[data-id="${id}"]`)) p.classList.add("twin");
+});
 document.addEventListener("contextmenu", (e) => { if (drag.active || drag.timer && drag.el) e.preventDefault(); });
 
 // --- Daten ----------------------------------------------------------------
@@ -3402,6 +4409,7 @@ async function load() {
     state.etag = etag;
     state.tasks = data.tasks;
     state.quests = data.quests;
+    state.projects = data.projects || [];
     state.sessions = data.sessions;
     state.drops = data.drops;
     state.settings = data.settings;
@@ -3461,6 +4469,7 @@ function applyChanges(data) {
     state[key] = [...state[key].filter((x) => !drop.has(x.id) && x.id > 0), ...rows].sort(ORDER[key]);
   }
   if (data.settings) state.settings = data.settings;
+  if (data.projects) state.projects = data.projects;
   state.etag = data.etag;
   render();
 }
@@ -3597,36 +4606,42 @@ function setView(view) {
 document.addEventListener("click", (e) => {
   if (drag.suppressClick) { e.preventDefault(); return; }
   if (e.target.closest(".drop a[href]")) return; // Links in Drops öffnen statt den Drop
-  const el = e.target.closest(`[data-unattach], [data-file-delete], [data-drop], [data-drop-filter], [data-drop-tag], [data-drop-view], [data-drop-bar], [data-nav-toggle], [data-drop-all-cat], [data-drop-all-tag], [data-drop-resort-all], [data-drop-more], [data-drop-archive-view],
+  const el = e.target.closest(`[data-unattach], [data-file-delete], [data-drop], [data-drop-filter], [data-drop-tag], [data-drop-view], [data-df], [data-df-x], [data-df-clear], [data-df-open], [data-df-range], [data-nav-toggle], [data-drop-all-cat], [data-drop-all-tag], [data-drop-resort-all], [data-drop-more], [data-drop-archive-view],
     [data-drop-cats], [data-drop-resort], [data-cat-accept], [data-cat-reject], [data-cat-delete],
     [data-drop-pin], [data-drop-task], [data-drop-archive], [data-drop-delete], [data-drop-token], [data-copy],
     [data-toggle], [data-view], [data-project], [data-close], [data-delete], [data-clear-date], [data-id], [data-day], [data-cal],
     [data-play], [data-plan-today], [data-focus-open], [data-focus-pick], [data-focus-close], [data-focus-done], [data-quest], [data-quest-tab],
-    [data-quest-status], [data-delete-quest], [data-session], [data-delete-session], [data-log], [data-week], [data-cal-mode], [data-target],
+    [data-quest-status], [data-delete-quest], [data-session], [data-delete-session], [data-log], [data-week], [data-cal-mode], [data-cal-show], [data-target],
     [data-clear-plan], [data-guide], [data-guide-go], [data-guide-close], [data-compose], [data-settings], [data-example],
     [data-manual], [data-agent-undo], [data-compose-again], [data-load-models], [data-clear-key], [data-open-notify],
-    [data-tfa], [data-logout-all], [data-copy-codes], #run-pill`);
+    [data-tfa], [data-logout-all], [data-copy-codes], [data-proj-open], [data-drop-sel], [data-sel-proj], [data-sel-link], [data-sel-clear],
+    [data-drop-proj], [data-drop-link], [data-task-link], [data-unlink], [data-form-proj], #run-pill`);
   if (!el) {
     if (e.target.id === "dlg") e.target.close();
     return;
   }
   if (el.dataset.unattach) { state.dropFiles.splice(Number(el.dataset.unattach), 1); return render(); }
   if (el.dataset.fileDelete) return armed(el, "Weg?") && deleteAttachment(el);
-  if (el.dataset.dropFilter !== undefined) {
-    state.dropFilter = state.dropFilter === el.dataset.dropFilter ? "" : el.dataset.dropFilter;
-    if (state.dropView === "tag") { state.dropView = "cat"; state.dropTag = null; } // Kategorie-Filter gibt es dort nicht
+  if (el.dataset.dropFilter !== undefined) { // Kategorie an einer Kachel oder ein KI-Vorschlag
+    const v = el.dataset.dropFilter, F = state.dropF;
+    if (v.startsWith("suggest:")) F.suggest = F.suggest === v.slice(8) ? "" : v.slice(8);
+    else { const c = v.slice(4); F.cats = F.cats.size === 1 && F.cats.has(c) ? new Set() : new Set([c]); }
     if (document.getElementById("dlg").open) document.getElementById("dlg").close();
     return render();
   }
-  if (el.dataset.dropTag !== undefined) { state.dropTag = el.dataset.dropTag && el.dataset.dropTag !== state.dropTag ? el.dataset.dropTag : null; return render(); }
+  if (el.dataset.dropTag !== undefined) { if (el.dataset.dropTag) dfToggle("tags", el.dataset.dropTag); else state.dropF.tags.clear(); return render(); }
+  if (el.dataset.df) { const i = el.dataset.df.indexOf(":"); dfToggle(el.dataset.df.slice(0, i), el.dataset.df.slice(i + 1)); return render(); }
+  if (el.dataset.dfX) { dfRemove(el.dataset.dfX); return render(); }
+  if (el.dataset.dfRange !== undefined) { [state.dropF.from, state.dropF.to] = el.dataset.dfRange.split("|"); return render(); }
+  if (el.dataset.dfClear !== undefined) { state.dropF = dfEmpty(); dfRemove("q:"); return render(); }
+  if (el.dataset.dfOpen !== undefined) { state.dfOpen = !state.dfOpen; return render(); }
   if (el.dataset.navToggle !== undefined) return toggleNav();
-  if (el.dataset.dropBar !== undefined) { state.dropBarOpen = !state.dropBarOpen; return render(); }
-  if (el.dataset.dropView) { state.dropView = el.dataset.dropView; state.dropTag = null; state.dropFilter = ""; store.set("dropView", state.dropView); return render(); }
-  if (el.dataset.dropAllCat) { state.dropFilter = el.dataset.dropAllCat; state.dropView = "time"; window.scrollTo(0, 0); return render(); }
-  if (el.dataset.dropAllTag) { state.dropTag = el.dataset.dropAllTag; window.scrollTo(0, 0); return render(); }
+  if (el.dataset.dropView) { state.dropView = el.dataset.dropView; store.set("dropView", state.dropView); return render(); }
+  if (el.dataset.dropAllCat) { state.dropF.cats = new Set([el.dataset.dropAllCat === "unsorted" ? "" : el.dataset.dropAllCat.slice(4)]); state.dropView = "time"; window.scrollTo(0, 0); return render(); }
+  if (el.dataset.dropAllTag) { state.dropF.tags = new Set([el.dataset.dropAllTag]); window.scrollTo(0, 0); return render(); }
   if (el.dataset.dropResortAll !== undefined) return armed(el, "Wirklich alle?") && resortAllDrops();
   if (el.dataset.dropMore !== undefined) { state.dropLimit += 200; return render(); }
-  if (el.dataset.dropArchiveView !== undefined) { state.dropArchive = !state.dropArchive; state.dropFilter = ""; return render(); }
+  if (el.dataset.dropArchiveView !== undefined) { state.dropArchive = !state.dropArchive; state.dropF.suggest = ""; window.scrollTo(0, 0); return render(); }
   if (el.dataset.dropCats !== undefined) return openDropCats();
   if (el.dataset.dropResort !== undefined) return mutate("POST", "/api/drops/sort", {}).catch(() => {});
   if (el.dataset.catAccept) return categoryAction("accept", el.dataset.catAccept, null, `Kategorie „${el.dataset.catAccept}“ übernommen`);
@@ -3638,7 +4653,33 @@ document.addEventListener("click", (e) => {
   if (el.dataset.dropDelete !== undefined) return armed(el, "Wirklich löschen?") && deleteDropFromDialog(el);
   if (el.dataset.dropToken) return dropToken(el.dataset.dropToken);
   if (el.dataset.copy) return navigator.clipboard?.writeText(el.dataset.copy).then(() => snackbar("Kopiert"), () => snackbar("Kopieren nicht möglich"));
-  if (el.dataset.drop) return openDrop(Number(el.dataset.drop));
+  if (el.dataset.dropSel) return toggleDropSel(Number(el.dataset.dropSel));
+  if (el.dataset.selClear !== undefined) { state.dropSel.clear(); return render(); }
+  if (el.dataset.selProj !== undefined) {
+    const ids = [...state.dropSel], common = new Set(ids.map((id) => dropById(id)?.project || null));
+    return openProjects({ current: common.size === 1 ? [...common][0] : undefined, anchor: el,
+      onPick: (path) => { state.dropSel.clear(); setDropsProject(ids, path); } });
+  }
+  if (el.dataset.selLink !== undefined) return openLinker("tasks", [...state.dropSel], () => { state.dropSel.clear(); render(); });
+  if (el.dataset.formProj !== undefined) {
+    const form = el.closest("form");
+    return openProjects({ current: form.project.value || null, anchor: el,
+      onPick: (path) => { form.project.value = path || ""; el.innerHTML = projValue(path); } });
+  }
+  if (el.dataset.dropProj) {
+    const id = Number(el.dataset.dropProj);
+    return openProjects({ current: dropById(id)?.project || null, anchor: el, onPick: (path) => setDropsProject([id], path) });
+  }
+  if (el.dataset.dropLink) return openLinker("tasks", [Number(el.dataset.dropLink)]);
+  if (el.dataset.taskLink) return openLinker("drops", [Number(el.dataset.taskLink)]);
+  if (el.dataset.unlink) {
+    const [dropId, taskId] = el.dataset.unlink.split(":").map(Number);
+    return linkOps([{ drop_ids: [dropId], task_ids: [taskId], unlink: true }], "Verknüpfung gelöst");
+  }
+  if (el.dataset.drop) {
+    if (state.dropSel.size && el.classList.contains("dt")) return toggleDropSel(Number(el.dataset.drop)); // im Auswahlmodus wählt ein Tipp aus
+    return openDrop(Number(el.dataset.drop));
+  }
   if (el.dataset.tfa === "setup") return startTwoFactor();
   if (el.dataset.tfa) return askCode(el.dataset.tfa);
   if (el.dataset.logoutAll !== undefined) return logoutEverywhere(el);
@@ -3675,6 +4716,7 @@ document.addEventListener("click", (e) => {
   if (el.dataset.target !== undefined) return openTarget();
   if (el.dataset.clearPlan !== undefined) { el.closest("form").plan_date.value = ""; return; }
   if (el.dataset.calMode) { state.calMode = el.dataset.calMode; store.set("todo.calMode", state.calMode); return render(); }
+  if (el.dataset.calShow) { state.calShow = el.dataset.calShow; store.set("todo.calShow", state.calShow); return render(); }
   if (el.dataset.week) {
     if (state.view === "plan") {
       const cur = mondayOf(state.planFirst || state.today);
@@ -3693,11 +4735,8 @@ document.addEventListener("click", (e) => {
     if (document.getElementById("dlg").open) document.getElementById("dlg").close();
     return setView(el.dataset.view);
   }
-  if (el.dataset.project !== undefined) {
-    state.project = el.dataset.project || null;
-    closeNav();
-    return state.project && !PROJECT_VIEWS.includes(state.view) ? setView("list") : render();
-  }
+  if (el.dataset.projOpen !== undefined) return openProjects();
+  if (el.dataset.project !== undefined) return setProject(el.dataset.project || null);
   if (el.dataset.close !== undefined) return document.getElementById("dlg").close();
   if (el.dataset.delete !== undefined) return deleteTask(el);
   if (el.dataset.clearDate !== undefined) {
@@ -3725,7 +4764,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("submit", (e) => {
   const handlers = {
     edit: submitEdit, "quest-form": submitQuest, "session-form": submitSession,
-    "drop-form": submitDrop, "drop-hints": saveDropHints, "drop-edit": (form) => submitDropEdit(form), "cat-add": (form) => {
+    "pp-edit": submitProjectEdit, "drop-form": submitDrop, "drop-hints": saveDropHints, "drop-edit": (form) => submitDropEdit(form), "cat-add": (form) => {
       categoryAction("add", form.name.value, null, "Kategorie hinzugefügt");
       form.name.value = "";
     },
@@ -3762,6 +4801,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "/" && !typing && !inFocus) { e.preventDefault(); document.getElementById("q").focus(); }
   if (e.key === "?" && !typing) { e.preventDefault(); openGuide(); }
+  if (e.key === "p" && !typing && !e.metaKey && !e.ctrlKey && !document.querySelector("dialog[open]") && PROJECT_VIEWS.includes(state.view)) {
+    e.preventDefault();
+    return openProjects();
+  }
   if (e.key === "n" && !typing && !e.metaKey && !e.ctrlKey && !document.querySelector("dialog[open]")) {
     e.preventDefault();
     return state.view === "drops" && !state.dropArchive ? document.getElementById("drop-text")?.focus() : openComposer();
@@ -3786,6 +4829,7 @@ setInterval(() => { if (running() && !document.hidden) render(); }, 60000);
 const startHash = location.hash.slice(1);
 state.view = VIEWS.includes(startHash) ? startHash : store.get("todo.view") || "today";
 state.calMode = store.get("todo.calMode") === "week" ? "week" : "month";
+state.calShow = CAL_SHOW[store.get("todo.calShow")] ? store.get("todo.calShow") : "both";
 openFromHash();
 setView(state.view);
 load().then(uploadPendingShares);

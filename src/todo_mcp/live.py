@@ -65,6 +65,8 @@ class Live:
                 data["deleted"][kind] = gone
         if "settings" in pending:
             data["settings"] = self.settings()
+        if "projects" in pending:  # klein genug, um immer die ganze Liste zu schicken
+            data["projects"] = self.store.project_paths()
         return data
 
     def _flush(self) -> None:

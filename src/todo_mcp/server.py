@@ -51,7 +51,16 @@ from starlette.responses import (
 from . import drops, links
 from .agent import SKILL_NAME, Agent, AgentError, skill_zip
 from .auth import KeyAuth
-from .db import OPEN_STATUSES, PRIORITIES, QUEST_STATUSES, STATUSES, Store
+from .db import (
+    OPEN_STATUSES,
+    PRIORITIES,
+    QUEST_STATUSES,
+    SEP,
+    STATUSES,
+    Store,
+    in_subtree,
+    split_path,
+)
 from .live import Live
 from .push import Push
 
@@ -89,6 +98,10 @@ Aufgaben zusätzlich in der Weboberfläche bearbeiten. Lies deshalb vor Änderun
 - Vor dem Ändern oder Löschen die ID per `list_tasks` ermitteln, wenn sie nicht bekannt ist.
   Bei mehreren Treffern nachfragen statt raten.
 - Projekte und Tags wiederverwenden (`list_projects`), statt Varianten mit anderer Schreibweise anzulegen.
+  Projekte lassen sich verschachteln: Unterprojekte als Pfad mit „/“, z. B. „Gewerbe/new-move“. Das
+  genaueste passende Projekt wählen. Der Projektfilter von `list_tasks` schließt Unterprojekte ein.
+- plan_order ist die Reihenfolge, die der Nutzer für einen Tag festgelegt hat (kleiner = früher);
+  `planned_today` im Überblick ist danach sortiert.
 - Status: todo = offen, doing = in Arbeit, deferred = zurückgestellt, done = erledigt.
   Zurückgestellte Aufgaben ruhen: Sie erscheinen nicht im Überblick und lösen keine Erinnerungen aus.
   Wieder aufnehmen = Status auf todo setzen.
@@ -100,6 +113,8 @@ Aufgaben zusätzlich in der Weboberfläche bearbeiten. Lies deshalb vor Änderun
 - Zeit wird über den Fokus-Timer erfasst (`start_focus`/`stop_focus`), Auswertung mit `time_report`.
 - Beim Anlegen: kurzer Titel mit Verb; in notes eine knappe Beschreibung (worum es geht, bei mehreren
   Schritten eine kurze Checkliste). Nichts erfinden, was der Nutzer nicht gesagt hat.
+- Drops können ein Projekt haben und mit Aufgaben verknüpft sein (task_ids, beliebig viele; `link_drops`).
+  `get_task` zeigt die Drops einer Aufgabe, `list_drops(task_id=…)` ebenso.
 - Ablage: Was sich der Nutzer nur merken will („merk dir“, „leg ab“, ein Link, eine Idee, ein Buchtipp,
   ein Zitat), kommt per `add_drop` in die Ablage – wörtlich, ohne Umformulieren. Die App sortiert es
   selbst in Kategorien ein. Was zu erledigen ist, bleibt eine Aufgabe (`add_task`). Suchen mit `list_drops`."""
@@ -248,7 +263,8 @@ def overview() -> dict:
     report = time_report(monday.isoformat(), sunday.isoformat())
     return {
         "today": f"{t_iso} ({WEEKDAYS[t.weekday()]})",
-        "planned_today": [x for x in open_tasks if x["plan_date"] and x["plan_date"] <= t_iso],
+        "planned_today": sorted((x for x in open_tasks if x["plan_date"] and x["plan_date"] <= t_iso),
+                                key=lambda x: (x["plan_order"] is None, x["plan_order"] or 0)),
         "focus": focus_state(),
         "quest_time_this_week": f"{report['quest_time']} von {report['weekly_target_hours']:g} h Ziel",
         "overdue": [x for x in open_tasks if x["due_date"] and x["due_date"] < t_iso],
@@ -264,7 +280,7 @@ def overview() -> dict:
 @mcp.tool(title="Aufgaben suchen", annotations=READ)
 def list_tasks(
     status: Annotated[list[Status] | None, Field(description="Standard: offene (todo, doing); zurückgestellte nur mit 'deferred'")] = None,
-    project: str | None = None,
+    project: Annotated[str | None, Field(description="Projektpfad; schließt Unterprojekte ein")] = None,
     tag: str | None = None,
     due_from: Annotated[str | None, Field(description="YYYY-MM-DD, inklusive")] = None,
     due_to: Annotated[str | None, Field(description="YYYY-MM-DD, inklusive")] = None,
@@ -278,9 +294,9 @@ def list_tasks(
     statuses = status or list(OPEN_STATUSES)
     where.append(f"status IN ({', '.join('?' for _ in statuses)})")
     params += statuses
-    if project:
-        where.append("project = ? COLLATE NOCASE")
-        params.append(project)
+    if root := SEP.join(split_path(project)):
+        where.append("(project = ? COLLATE NOCASE OR substr(project, 1, ?) = ? COLLATE NOCASE)")
+        params += [root, len(root) + 1, root + SEP]
     if tag:
         where.append("EXISTS (SELECT 1 FROM json_each(tasks.tags) WHERE value = ? COLLATE NOCASE)")
         params.append(tag.lstrip("#"))
@@ -308,12 +324,14 @@ def get_task(task_id: int) -> dict:
     """Eine Aufgabe mit allen Feldern und der insgesamt erfassten Zeit."""
     task = require(task_id)
     tracked = sum(seconds(x) for x in store.sessions() if x["task_id"] == task_id)
-    return {**task, "tracked": duration(tracked)}
+    linked = [{"id": d["id"], "title": d["title"] or d["text"][:80]} for d in store.drops_of_task(task_id)]
+    return {**task, "tracked": duration(tracked), **({"drops": linked} if linked else {})}
 
 
 @mcp.tool(title="Projekte und Tags", annotations=READ)
 def list_projects() -> dict:
-    """Alle vorhandenen Projekte (mit Anzahl offener Aufgaben) und Tags."""
+    """Alle Projekte als Pfad (Unterprojekte mit /, z. B. "Gewerbe/new-move") mit Anzahl eigener und
+    offener Aufgaben, dazu alle Tags."""
     return {"projects": store.projects(), "tags": store.tags()}
 
 
@@ -324,7 +342,7 @@ def add_task(
     due_date: Annotated[str | None, Field(description="YYYY-MM-DD")] = None,
     due_time: Annotated[str | None, Field(description="HH:MM, nur mit due_date")] = None,
     priority: Priority | None = None,
-    project: str | None = None,
+    project: Annotated[str | None, Field(description="Projektpfad, Unterprojekte mit / (z. B. Gewerbe/new-move)")] = None,
     tags: list[str] | None = None,
     status: Status = "todo",
     quest_id: Annotated[int | None, Field(description="ID aus list_quests")] = None,
@@ -345,7 +363,7 @@ def add_task(
             "priority": priority,
             "due_date": check_date(due_date) if due_date else None,
             "due_time": check_time(due_time) if due_time else None,
-            "project": project.strip() if project and project.strip() else None,
+            "project": store.canonical_project(project),
             "tags": clean_tags(tags or []),
             "quest_id": quest_id,
             "plan_date": check_date(plan_date) if plan_date else None,
@@ -363,7 +381,7 @@ def update_task(
     due_date: Annotated[str | None, Field(description="YYYY-MM-DD; leerer String entfernt das Datum (und die Uhrzeit)")] = None,
     due_time: Annotated[str | None, Field(description="HH:MM; leerer String entfernt die Uhrzeit")] = None,
     priority: Annotated[Priority | Literal["none"] | None, Field(description="'none' entfernt die Priorität")] = None,
-    project: Annotated[str | None, Field(description="Leerer String entfernt das Projekt")] = None,
+    project: Annotated[str | None, Field(description="Projektpfad, Unterprojekte mit /; leerer String entfernt das Projekt")] = None,
     tags: Annotated[list[str] | None, Field(description="Ersetzt alle Tags; [] entfernt sie")] = None,
     quest_id: Annotated[int | None, Field(description="ID aus list_quests; 0 entfernt die Zuordnung")] = None,
     plan_date: Annotated[str | None, Field(description="YYYY-MM-DD; leerer String nimmt die Aufgabe aus dem Plan")] = None,
@@ -390,13 +408,15 @@ def update_task(
     if priority is not None:
         fields["priority"] = None if priority == "none" else priority
     if project is not None:
-        fields["project"] = project.strip() or None
+        fields["project"] = store.canonical_project(project)
     if tags is not None:
         fields["tags"] = clean_tags(tags)
     if quest_id is not None:
         fields["quest_id"] = require_quest(quest_id)["id"] if quest_id else None
     if plan_date is not None:
         fields["plan_date"] = check_date(plan_date) if plan_date else None
+        if fields["plan_date"] != current["plan_date"]:
+            fields["plan_order"] = None  # am neuen Tag hinten anstellen, bis der Nutzer umsortiert
     if not fields:
         return current
     now = now_iso()
@@ -573,19 +593,38 @@ def check_drop_text(text: str, allow_empty: bool = False) -> str:
 
 
 def create_drop(text: str, source: str, category: str | None = None, tags: list[str] | None = None,
-                attachments: list[dict] | None = None) -> dict:
+                attachments: list[dict] | None = None, project: str | None = None, task_ids: list[int] | None = None) -> dict:
     """Ohne Kategorie sortiert die KI im Hintergrund ein; das Ergebnis kommt live in der Oberfläche an.
     attachments: schon gespeicherte Dateien (FileStore.save)."""
-    fields: dict = {"text": check_drop_text(text, allow_empty=bool(attachments)), "source": source, "tags": clean_tags(tags or [])}
+    fields: dict = {"text": check_drop_text(text, allow_empty=bool(attachments)), "source": source, "tags": clean_tags(tags or []),
+                    "project": store.canonical_project(project)}
+    for task_id in task_ids or []:
+        require(task_id)
     now = now_iso()
     if category:
         fields.update(category=check_category(category), sorted_at=now)
     drop = store.insert_drops([fields], now)[0]
     if attachments:
         store.add_files(drop["id"], attachments, now)
+    if task_ids:
+        store.link_drops([drop["id"]], list(dict.fromkeys(task_ids)), now)
+    if attachments or task_ids:
         drop = store.get_drop(drop["id"])
     sorter.kick()  # Linkvorschau und – ohne Kategorie – Einsortieren im Hintergrund
     return drop
+
+
+@mcp.tool(title="Tagesreihenfolge festlegen", annotations=WRITE)
+def order_day(task_ids: Annotated[list[int], Field(description="Aufgaben eines Tages in der gewünschten Reihenfolge")]) -> dict:
+    """Legt fest, in welcher Reihenfolge der Nutzer die Aufgaben eines Tages abarbeitet (unabhängig von der
+    Priorität). Nicht genannte Aufgaben des Tages rücken danach ans Ende."""
+    if not task_ids or len(task_ids) > 200:
+        raise ToolError("1 bis 200 Aufgaben angeben")
+    for task_id in task_ids:
+        require(task_id)
+    ids = list(dict.fromkeys(task_ids))
+    store.set_order(ids, now_iso())
+    return {"order": [{"id": t["id"], "title": t["title"]} for t in map(store.get_task, ids)]}
 
 
 @mcp.tool(title="In der Ablage merken", annotations=WRITE)
@@ -593,10 +632,13 @@ def add_drop(
     text: Annotated[str, Field(description="Die Notiz wörtlich, Links vollständig")],
     category: Annotated[str | None, Field(description="Nur wenn der Nutzer eine nennt; sonst sortiert die App selbst ein")] = None,
     tags: list[str] | None = None,
+    project: Annotated[str | None, Field(description="Projektpfad, Unterprojekte mit /")] = None,
+    task_ids: Annotated[list[int] | None, Field(description="Aufgaben, zu denen die Notiz gehört")] = None,
 ) -> dict:
     """Etwas in der Ablage des Nutzers speichern, das er sich merken will: Idee, Link, Buch- oder Filmtipp,
-    Zitat, Wissen. Keine Aufgaben – was zu erledigen ist, gehört per add_task auf die Aufgabenliste."""
-    return create_drop(text, "claude", category, tags)
+    Zitat, Wissen. Keine Aufgaben – was zu erledigen ist, gehört per add_task auf die Aufgabenliste.
+    Gehört die Notiz zu Aufgaben (Unterlagen, Links, Infos dazu), task_ids setzen."""
+    return create_drop(text, "claude", category, tags, project=project, task_ids=task_ids)
 
 
 @mcp.tool(title="Ablage durchsuchen", annotations=READ)
@@ -604,6 +646,8 @@ def list_drops(
     category: str | None = None,
     tag: str | None = None,
     search: Annotated[str | None, Field(description="Teiltext in Text oder Überschrift")] = None,
+    project: Annotated[str | None, Field(description="Projektpfad; schließt Unterprojekte ein")] = None,
+    task_id: Annotated[int | None, Field(description="Nur Drops zu dieser Aufgabe")] = None,
     include_archived: bool = False,
     limit: int = 50,
 ) -> dict:
@@ -621,6 +665,12 @@ def list_drops(
         where.append("""(text LIKE ? OR title LIKE ? OR EXISTS (SELECT 1 FROM drop_files f
                          WHERE f.drop_id = drops.id AND (f.name LIKE ? OR f.excerpt LIKE ?)))""")
         params += [f"%{search}%"] * 4
+    if root := SEP.join(split_path(project)):
+        where.append("(project = ? COLLATE NOCASE OR substr(project, 1, ?) = ? COLLATE NOCASE)")
+        params += [root, len(root) + 1, root + SEP]
+    if task_id is not None:
+        where.append("EXISTS (SELECT 1 FROM drop_tasks l WHERE l.drop_id = drops.id AND l.task_id = ?)")
+        params.append(task_id)
     found = store.query_drops(where, params, max(1, min(limit, 500)))
     used = {r["category"]: r["total"] for r in store.drop_categories_used()}
     return {"count": len(found), "drops": found,
@@ -636,8 +686,11 @@ def update_drop(
     tags: Annotated[list[str] | None, Field(description="Ersetzt alle Tags; [] entfernt sie")] = None,
     pinned: bool | None = None,
     archived: bool | None = None,
+    project: Annotated[str | None, Field(description="Projektpfad; leerer String entfernt das Projekt")] = None,
+    task_ids: Annotated[list[int] | None, Field(description="Ersetzt alle verknüpften Aufgaben; [] löst sie")] = None,
 ) -> dict:
-    """Felder eines Drops ändern. Nicht angegebene Felder bleiben unverändert."""
+    """Felder eines Drops ändern. Nicht angegebene Felder bleiben unverändert. Zum Hinzufügen einzelner
+    Verknüpfungen ohne die übrigen zu ersetzen: link_drops."""
     current = require_drop(drop_id)
     fields: dict = {}
     if text is not None:
@@ -655,14 +708,38 @@ def update_drop(
         fields["pinned"] = int(pinned)
     if archived is not None:
         fields["archived"] = int(archived)
+    if project is not None:
+        fields["project"] = store.canonical_project(project)
+    if task_ids is not None:
+        for task_id in task_ids:
+            require(task_id)
+        store.set_drop_tasks(drop_id, list(dict.fromkeys(task_ids)), now_iso())
     if not fields:
-        return current
+        return store.get_drop(drop_id) if task_ids is not None else current
     if "link_at" in fields:
         forget_link(drop_id)
     updated = store.update_drop(drop_id, fields, now_iso())
     if "link_at" in fields:
         sorter.kick()
     return updated
+
+
+@mcp.tool(title="Drops mit Aufgaben verknüpfen", annotations=WRITE)
+def link_drops(
+    drop_ids: list[int],
+    task_ids: list[int],
+    unlink: Annotated[bool, Field(description="true löst die Verknüpfungen statt sie anzulegen")] = False,
+) -> dict:
+    """Verknüpft jeden der Drops mit jeder der Aufgaben (vorhandene Verknüpfungen bleiben). Die Aufgabe zeigt
+    ihre Drops dann in der App unter „Aus der Ablage“."""
+    if not drop_ids or not task_ids or len(drop_ids) * len(task_ids) > 2000:
+        raise ToolError("Mindestens ein Drop und eine Aufgabe angeben")
+    for drop_id in drop_ids:
+        require_drop(drop_id)
+    for task_id in task_ids:
+        require(task_id)
+    changed = store.link_drops(list(dict.fromkeys(drop_ids)), list(dict.fromkeys(task_ids)), now_iso(), unlink)
+    return {"drops": [store.get_drop(i) for i in changed]}
 
 
 def forget_link(drop_id: int) -> None:
@@ -934,7 +1011,7 @@ async def api_tasks(request: Request) -> Response:
     body = JSONResponse({
         "today": today().isoformat(), "now": now_iso(), "tasks": store.all_tasks(),
         "quests": store.quests(), "sessions": store.sessions(), "drops": store.all_drops(),
-        "settings": settings_payload(),
+        "projects": store.project_paths(), "settings": settings_payload(),
     }).body
     return compressed(request, body, "application/json", {"ETag": etag, "Cache-Control": "no-cache"})
 
@@ -969,6 +1046,54 @@ def invalid_fields(body: dict, statuses: tuple[str, ...] = STATUSES) -> str | No
     return None
 
 
+def id_list(body: dict, key: str, most: int = 500) -> list[int]:
+    ids = body.get(key)
+    if not isinstance(ids, list) or not ids or len(ids) > most or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise ToolError(f"{key} muss eine Liste von IDs sein")
+    return list(dict.fromkeys(ids))
+
+
+@mcp.custom_route("/api/links", methods=["POST"])
+@writes
+async def api_links(request: Request) -> Response:
+    """{"drop_ids": [...], "task_ids": [...], "unlink": false}: jede Kombination verknüpfen bzw. lösen."""
+    body = await json_object(request)
+    return JSONResponse(link_drops(id_list(body, "drop_ids"), id_list(body, "task_ids"), body.get("unlink") is True))
+
+
+@mcp.custom_route("/api/drops/project", methods=["POST"])
+@writes
+async def api_drops_project(request: Request) -> Response:
+    """{"ids": [...], "project": "Pfad" oder ""}: mehrere Drops auf einmal einem Projekt zuordnen."""
+    body = await json_object(request)
+    ids, raw = id_list(body, "ids"), body.get("project")
+    if not isinstance(raw, str):
+        raise ToolError("project muss ein Text sein")
+    for drop_id in ids:
+        require_drop(drop_id)
+    project = store.canonical_project(raw)
+    if project:
+        store.add_project(project, now_iso())
+    store.update_drops_where(f"id IN ({', '.join('?' for _ in ids)})", ids, {"project": project}, now_iso())
+    return JSONResponse({"project": project, "drops": [store.get_drop(i) for i in ids]})
+
+
+@mcp.custom_route("/api/tasks/order", methods=["POST"])
+@writes
+async def api_task_order(request: Request) -> Response:
+    """Reihenfolge eines Tages: {"ids": [...]} in der gewünschten Folge, optional "plan_date" für alle."""
+    body = await json_object(request)
+    ids, moved, day = body.get("ids"), body.get("task_id"), body.get("plan_date")
+    if not isinstance(ids, list) or not ids or len(ids) > 200 or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise ToolError("ids muss eine Liste von Aufgaben-IDs sein")
+    if moved is not None and (moved not in ids or not isinstance(day, str)):
+        raise ToolError("task_id muss in ids stehen und plan_date ein Datum sein")
+    for task_id in ids:
+        require(task_id)
+    store.set_order(list(dict.fromkeys(ids)), now_iso(), (moved, check_date(day)) if moved is not None else None)
+    return Response(status_code=204)
+
+
 @mcp.custom_route("/api/tasks/{task_id:int}", methods=["PATCH", "DELETE"])
 @writes
 async def api_task(request: Request) -> Response:
@@ -1000,6 +1125,44 @@ async def api_quest(request: Request) -> Response:
         store.delete_quest(quest_id)
         return Response(status_code=204)
     return JSONResponse(update_quest(quest_id, **await json_body(request, {"title", "notes", "color", "status"}, QUEST_STATUSES)))
+
+
+def project_path(body: dict, key: str = "path", canonical: bool = True) -> str:
+    """Pfad aus der Anfrage; canonical übernimmt die Schreibweise vorhandener Projekte."""
+    value = body.get(key)
+    path = (store.canonical_project(value) if canonical else SEP.join(split_path(value))) if isinstance(value, str) else None
+    if not path:
+        raise ToolError("Projektname fehlt")
+    if len(path) > 200:
+        raise ToolError("Projektpfad zu lang (höchstens 200 Zeichen)")
+    return path
+
+
+@mcp.custom_route("/api/projects", methods=["POST", "PATCH", "DELETE"])
+@writes
+async def api_projects(request: Request) -> Response:
+    """Anlegen {path}, umbenennen oder verschieben {path, to}, löschen {path} – Pfade mit / für Unterprojekte."""
+    body = await json_object(request)
+    path, now = project_path(body), now_iso()
+    if request.method == "POST":
+        store.add_project(path, now)
+        return JSONResponse({"path": path})
+    if path not in store.project_paths():
+        raise ToolError(f"Projekt „{path}“ gibt es nicht")
+    if request.method == "DELETE":
+        return JSONResponse({"tasks": store.delete_project(path, now)})
+    # Oberprojekte in vorhandener Schreibweise; der Name selbst wie eingegeben (auch nur Groß/klein geändert),
+    # außer er trifft ein anderes vorhandenes Projekt – dann wird dorthin zusammengeführt
+    parts = split_path(project_path(body, "to", canonical=False))
+    parent = store.canonical_project(SEP.join(parts[:-1]))
+    to = f"{parent}{SEP}{parts[-1]}" if parent else parts[-1]
+    others = {p.casefold(): p for p in store.project_paths() if not in_subtree(p, path)}
+    to = others.get(to.casefold(), to)
+    if in_subtree(to.casefold(), path.casefold()) and to.casefold() != path.casefold():
+        raise ToolError("Ein Projekt kann nicht in sein eigenes Unterprojekt wandern")
+    if to == path:
+        return JSONResponse({"path": to, "merged": False, "tasks": []})
+    return JSONResponse({"path": to, "merged": to.casefold() in others, "tasks": store.rename_project(path, to, now)})
 
 
 @mcp.custom_route("/api/focus", methods=["POST"])
@@ -1059,21 +1222,23 @@ async def api_create_task(request: Request) -> Response:
 @writes
 async def api_agent(request: Request) -> Response:
     """KI-Assistent: Beschreibung in eigenen Worten → angelegte Aufgaben."""
-    text = str((await json_object(request)).get("text", "")).strip()
+    body = await json_object(request)
+    text = str(body.get("text", "")).strip()
+    project = store.canonical_project(body["project"]) if isinstance(body.get("project"), str) else None
     if not text:
         return JSONResponse({"error": "Beschreib zuerst, was zu tun ist."}, status_code=400)
     if len(text) > 4000:
         return JSONResponse({"error": "Die Beschreibung ist zu lang (höchstens 4000 Zeichen)."}, status_code=400)
     try:
-        reply, fields = await agent.run(text)
+        reply, fields = await agent.run(text, project)
     except AgentError as e:
         return JSONResponse({"error": str(e)}, status_code=502)
     created = []
     for f in fields:
         try:
             created.append(add_task(**f))
-        except ToolError:
-            created.append(add_task(title=f["title"], notes=f.get("notes", "")))  # Felder verwerfen, Aufgabe behalten
+        except ToolError:  # Felder verwerfen, Aufgabe behalten
+            created.append(add_task(title=f["title"], notes=f.get("notes", ""), project=f.get("project")))
     return JSONResponse({"reply": reply, "tasks": created, "model": agent.config().model})
 
 
@@ -1133,13 +1298,13 @@ async def api_settings(request: Request) -> Response:
 
 # --- Ablage: Weboberfläche, Teilen-Menü und Kurzbefehl ------------------------
 
-DROP_EDITABLE = {"text", "title", "category", "tags", "pinned", "archived"}
+DROP_EDITABLE = {"text", "title", "category", "tags", "pinned", "archived", "project"}
 
 
 def drop_body(body, allowed: set[str]) -> dict:
     if not isinstance(body, dict) or not set(body) <= allowed:
         raise ToolError(f"Erlaubte Felder: {', '.join(sorted(allowed))}")
-    for key in ("text", "title", "category"):
+    for key in ("text", "title", "category", "project"):
         if key in body and not isinstance(body[key], str):
             raise ToolError(f"{key} muss ein Text sein")
     for key in ("pinned", "archived"):
@@ -1177,16 +1342,18 @@ async def api_create_drop(request: Request) -> Response:
         content_type = request.headers.get("content-type", "")
         source = "app"
         if content_type.startswith("application/json"):
-            body = drop_body(await request.json(), {"text", "category", "tags"})
+            body = drop_body(await request.json(), {"text", "category", "tags", "project"})
         elif content_type.startswith(("multipart/form-data", "application/x-www-form-urlencoded")):
             form = await request.form()
             text = form.get("text")
-            body = {"text": text if isinstance(text, str) else ""}
+            project = form.get("project")
+            body = {"text": text if isinstance(text, str) else "", "project": project if isinstance(project, str) else None}
             source = "share" if form.get("source") == "share" else "app"
             uploaded = await save_uploads(form)
         else:
             body = {"text": (await request.body()).decode()}
-        return JSONResponse(create_drop(body.get("text", ""), source, body.get("category"), body.get("tags"), uploaded))
+        return JSONResponse(create_drop(body.get("text", ""), source, body.get("category"), body.get("tags"), uploaded,
+                                        project=body.get("project")))
     except ToolError as e:
         discard(uploaded)
         return tool_error(e)

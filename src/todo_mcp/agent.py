@@ -79,7 +79,8 @@ GUIDANCE = """## Was eine gute Aufgabe ausmacht
 - **Priorität:** high nur bei klarer Dringlichkeit oder Wichtigkeit, low bei „irgendwann“ oder
   „wenn Zeit ist“, sonst keine.
 - **Projekt und Tags:** vorhandene in exakt derselben Schreibweise wiederverwenden. Neue nur, wenn
-  sie eindeutig passen.
+  sie eindeutig passen. Projekte sind verschachtelt: Unterprojekte stehen als Pfad mit „/“ („Gewerbe/new-move“).
+  Das genaueste passende Projekt nehmen, also das Unterprojekt, wenn es passt.
 - **Quest:** zuordnen, wenn die Aufgabe ein Ziel erkennbar voranbringt (vertikale Kohärenz). Im
   Zweifel keine Quest – Sonstiges ist erlaubt.
 - **Aufteilen:** mehrere voneinander unabhängige Dinge → mehrere Aufgaben. Teilschritte einer Sache
@@ -105,13 +106,15 @@ Heute ist Mittwoch, der 18. November 2026. Es gibt die Quest „Neue Kunden gewi
 - „Steuerunterlagen sortieren“ – Beschreibung: „Belege und Unterlagen für die Steuererklärung ordnen.“ · Priorität: low"""
 
 
-def system_prompt(store: Store, now: datetime) -> str:
+def system_prompt(store: Store, now: datetime, project: str | None = None) -> str:
     quests = [q for q in store.quests() if q["status"] == "active"]
     quest_lines = "\n".join(
         f"- {q['id']}: {q['title']}" + (f" – {q['notes'][:200]}" if q["notes"] else "") for q in quests
     ) or "- (keine)"
     projects = ", ".join(p["project"] for p in store.projects()) or "(keine)"
     tags = ", ".join(t["tag"] for t in store.tags()) or "(keine)"
+    context = (f"\nDer Nutzer schaut gerade auf das Projekt „{project}“: Aufgaben dorthin (oder in ein passendes "
+               "Unterprojekt), außer die Beschreibung gehört erkennbar woandershin.") if project else ""
     weekday = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"][now.weekday()]
     return f"""Du legst Aufgaben in der persönlichen Aufgabenliste des Nutzers an. Der Nutzer beschreibt eine oder
 mehrere Aufgaben in eigenen Worten; du machst daraus sauber ausgefüllte Aufgaben.
@@ -123,7 +126,7 @@ mehrere Aufgaben in eigenen Worten; du machst daraus sauber ausgefüllte Aufgabe
 ## Vorhandene Daten
 
 Projekte: {projects}
-Tags: {tags}
+Tags: {tags}{context}
 Aktive Quests (quest_id: Titel – Beschreibung):
 {quest_lines}
 
@@ -144,7 +147,7 @@ _FIELDS = {
     "due_time": ({"type": "string"}, "Uhrzeit der Frist, HH:MM"),
     "plan_date": ({"type": "string"}, "Tag, an dem daran gearbeitet wird, YYYY-MM-DD"),
     "priority": ({"type": "string", "enum": list(PRIORITIES)}, "low, medium oder high"),
-    "project": ({"type": "string"}, "Projektname, vorhandene bevorzugen"),
+    "project": ({"type": "string"}, "Projektpfad (Unterprojekte mit /), vorhandene bevorzugen"),
     "tags": ({"type": "array", "items": {"type": "string"}}, "Tags ohne #"),
     "quest_id": ({"type": "integer"}, "ID einer aktiven Quest"),
 }
@@ -205,7 +208,7 @@ def clean_task(raw: dict, quest_ids: set[int]) -> dict | None:
     if raw.get("priority") in PRIORITIES:
         out["priority"] = raw["priority"]
     if isinstance(raw.get("project"), str) and raw["project"].strip():
-        out["project"] = raw["project"].strip()[:80]
+        out["project"] = raw["project"].strip()[:200]
     if isinstance(raw.get("tags"), list):
         out["tags"] = [str(t) for t in raw["tags"] if isinstance(t, str)][:8]
     if isinstance(raw.get("quest_id"), int) and raw["quest_id"] in quest_ids:
@@ -398,12 +401,16 @@ class Agent:
         return await (self._run_anthropic(cfg, system, content, tool) if cfg.provider == "anthropic"
                       else self._run_openai(cfg, system, content, tool))
 
-    async def run(self, text: str) -> tuple[str, list[dict]]:
-        result = await self._call(system_prompt(self.store, datetime.now(self.tz)), text, TASKS_TOOL)
+    async def run(self, text: str, project: str | None = None) -> tuple[str, list[dict]]:
+        """project: Projekt, das gerade in der Oberfläche gewählt ist – Vorgabe für die neuen Aufgaben."""
+        result = await self._call(system_prompt(self.store, datetime.now(self.tz), project), text, TASKS_TOOL)
         quest_ids = {q["id"] for q in self.store.quests()}
         tasks = [t for t in (clean_task(raw, quest_ids) for raw in (result.get("tasks") or [])[:MAX_TASKS]) if t]
         if not tasks:
             raise AgentError(str(result.get("reply") or "Das Modell hat keine Aufgabe erkannt. Beschreib sie etwas genauer."))
+        for t in tasks:
+            if project and not t.get("project"):
+                t["project"] = project
         return str(result.get("reply") or ""), tasks
 
     async def classify(self, drops: list[dict], categories: list[str], rejected: list[str], hints: str = "") -> list[dict]:
