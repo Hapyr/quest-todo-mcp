@@ -287,6 +287,67 @@ def clean_classification(raw: dict, categories: list[str], ids: set[int]) -> dic
     return out
 
 
+# --- Kontakte: Angaben aus dem Wissen vorschlagen, Dubletten erkennen ------------
+
+CONTACT_FIELDS = {  # was sich aus den Einträgen ablesen lässt
+    "nickname": "Spitzname", "company": "Firma oder Arbeitgeber", "job_title": "Beruf oder Position",
+    "relation": "Beziehung zum Nutzer in einem Wort (Freundin, Kollege, Bruder …)", "how_met": "Woher man sich kennt",
+    "city": "Wohnort (nur die Stadt)", "birthday": "Geburtstag als YYYY-MM-DD, ohne bekanntes Jahr als --MM-DD",
+}
+CONTACT_NOTES_LIMIT = 40  # so viele Einträge gehen höchstens mit, die neuesten zuerst
+
+
+def contact_suggest_prompt(tags: list[str], relations: list[str]) -> str:
+    return f"""Du hilfst dem Nutzer, sein Adressbuch zu pflegen. Du bekommst einen Kontakt als JSON: die festen Angaben
+(fields) und alles, was der Nutzer über die Person festgehalten hat (notes, neueste zuerst, mit Datum).
+Schlage vor, was sich aus den Einträgen sicher ablesen lässt – nichts raten, nichts aus dem Namen folgern.
+
+- **fields:** Angaben, die in den Einträgen stehen, aber in den festen Angaben fehlen oder überholt sind
+  (z. B. „zieht nach Berlin“ → city Berlin, „arbeitet jetzt bei X“ → company X). Je Vorschlag field, value
+  und why: die Stelle aus den Einträgen, auf die er sich stützt, kurz und wörtlich. Bei Widersprüchen gilt
+  der neuere Eintrag. Was schon so dasteht, nicht noch einmal vorschlagen. Zukunftspläne („will vielleicht …“)
+  sind keine Tatsachen.
+- **tags:** bis zu vier Schlagwörter in Kleinbuchstaben ohne #, die die Person einordnen: Lebensbereich
+  (familie, studium, arbeit, verein …), gemeinsame Themen oder Gruppen. Zuerst vorhandene Tags verwenden;
+  neue nur, wenn sie für mehrere Kontakte taugen. Keine Tags, die nur für diese eine Person gelten, und
+  keine, die der Kontakt schon hat. Ist nichts erkennbar, eine leere Liste.
+
+Vorhandene Tags: {", ".join(tags[:120]) or "(keine)"}
+Bisher verwendete Beziehungen: {", ".join(relations[:40]) or "(keine)"}"""
+
+
+def contact_suggest_schema(strict: bool) -> dict:
+    field = {"type": "object", "additionalProperties": False, "required": ["field", "value", "why"], "properties": {
+        "field": {"type": "string", "enum": list(CONTACT_FIELDS), "description": "; ".join(f"{k}: {v}" for k, v in CONTACT_FIELDS.items())},
+        "value": {"type": "string"},
+        "why": {"type": "string", "description": "Die Stelle aus den Einträgen, kurz und wörtlich"},
+    }}
+    return {"type": "object", "additionalProperties": False, "required": ["fields", "tags"], "properties": {
+        "fields": {"type": "array", "items": field},
+        "tags": {"type": "array", "items": {"type": "string"}},
+    }}
+
+
+def same_people_prompt() -> str:
+    return """Du räumst das Adressbuch des Nutzers auf. Du bekommst eine Liste von Kontakten als JSON, je Kontakt id, name
+und, soweit vorhanden, nickname, company und city. Finde Kontakte, die sehr wahrscheinlich dieselbe Person
+oder dieselbe Firma sind, obwohl sie unterschiedlich geschrieben sind: Spitz- und Kurzformen („Basti Meier“ und
+„Sebastian Meier“), abgekürzte Nachnamen („Lea B.“ und „Lea Brandt“, wenn es nur eine passende Lea gibt),
+Zusätze wie „neu“, „Handy“, „Arbeit“ oder „2“, Titel, vertauschte oder zusammengeschriebene Namensteile,
+Firmennamen mit und ohne Rechtsform.
+
+Sei streng: Gleicher Vorname allein reicht nicht, gleicher Nachname allein auch nicht (das sind oft
+Verwandte). Wenn zu einer Kurzform mehrere Kontakte passen, ist es keine Gruppe. Im Zweifel weglassen.
+Je Gruppe ids (mindestens zwei) und reason: ein kurzer Satz, warum das dieselbe Person sein dürfte."""
+
+
+def same_people_schema(strict: bool) -> dict:
+    group = {"type": "object", "additionalProperties": False, "required": ["ids", "reason"], "properties": {
+        "ids": {"type": "array", "items": {"type": "integer"}}, "reason": {"type": "string"}}}
+    return {"type": "object", "additionalProperties": False, "required": ["groups"],
+            "properties": {"groups": {"type": "array", "items": group}}}
+
+
 # --- Konfiguration -------------------------------------------------------------
 
 
@@ -432,6 +493,21 @@ class Agent:
             result = await self._call(system, [b for b in blocks if b["type"] == "text"], tool)
         ids = {d["id"] for d in drops}
         return [c for c in (clean_classification(raw, categories, ids) for raw in result.get("drops") or []) if c]
+
+    async def suggest_contact(self, contact: dict, tags: list[str], relations: list[str]) -> dict:
+        """Liest die Einträge zu einer Person und schlägt feste Angaben und Tags vor – roh, geprüft wird beim Aufrufer."""
+        fields = {k: contact[k] for k in ("name", *CONTACT_FIELDS, "tags") if contact.get(k)}
+        notes = [{"date": n["noted_at"][:10], "text": n["text"][:DROP_TEXT_LIMIT]} for n in contact["notes"][:CONTACT_NOTES_LIMIT]]
+        tool = Tool("suggest_contact", "Schlägt Angaben und Tags für den Kontakt vor.", contact_suggest_schema)
+        content = json.dumps({"fields": fields, "notes": notes}, ensure_ascii=False)
+        return await self._call(contact_suggest_prompt(tags, relations), content, tool)
+
+    async def same_people(self, rows: list[dict]) -> list[dict]:
+        """Sucht unter den Kontakten (nur Name, Spitzname, Firma, Ort – keine Nummern) nach derselben Person."""
+        items = [{"id": c["id"], "name": c["name"], **{k: c[k] for k in ("nickname", "company", "city") if c.get(k)}} for c in rows]
+        tool = Tool("same_people", "Nennt Kontakte, die dieselbe Person sind.", same_people_schema)
+        result = await self._call(same_people_prompt(), json.dumps(items, ensure_ascii=False), tool)
+        return [g for g in result.get("groups") or [] if isinstance(g, dict)]
 
     def _anthropic(self, cfg: Config) -> "anthropic.AsyncAnthropic":
         return _sdk().AsyncAnthropic(api_key=cfg.api_key, base_url=cfg.base_url, timeout=TIMEOUT, max_retries=1)

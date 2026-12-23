@@ -49,7 +49,7 @@ class Live:
 
     def _payload(self, pending: dict[str, set[int | None]]) -> dict:
         getters = {"tasks": self.store.get_task, "quests": self.store.get_quest, "sessions": self.store.get_session,
-                   "drops": self.store.get_drop}
+                   "drops": self.store.get_drop, "contacts": self.store.get_contact}
         data: dict = {"etag": self.etag(), "deleted": {}}
         for kind, get in getters.items():
             rows, gone = [], []

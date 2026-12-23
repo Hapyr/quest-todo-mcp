@@ -37,6 +37,17 @@ def in_subtree(path: str | None, root: str) -> bool:
     return bool(path) and (path == root or path.startswith(root + SEP))
 
 
+def contact_name(c: dict) -> str:
+    """Anzeigename eines Kontakts: Vor- und Nachname, sonst was eben da ist (Spitzname, Firma, Adresse, Nummer)."""
+    full = f"{c.get('first_name') or ''} {c.get('last_name') or ''}".strip()
+    if full or c.get("nickname") or c.get("company"):
+        return full or c.get("nickname") or c["company"]
+    for entries in (c.get("emails"), c.get("phones")):
+        if entries:
+            return entries[0]["value"]
+    return "Ohne Namen"
+
+
 TASKS_TABLE = """
 CREATE TABLE IF NOT EXISTS tasks (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,6 +132,41 @@ CREATE TABLE IF NOT EXISTS drop_tasks (   -- Ablage ↔ Aufgaben: ein Drop kann 
     PRIMARY KEY (drop_id, task_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_drop_tasks_task ON drop_tasks(task_id);
+
+CREATE TABLE IF NOT EXISTS contacts (     -- Kontakte: Menschen, die ich kenne, mit festen Angaben
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    first_name TEXT NOT NULL DEFAULT '',
+    last_name  TEXT NOT NULL DEFAULT '',
+    nickname   TEXT,
+    company    TEXT,
+    job_title  TEXT,
+    relation   TEXT,                      -- Beziehung in eigenen Worten: Familie, Freundin, Kollege …
+    how_met    TEXT,                      -- woher man sich kennt
+    birthday   TEXT,                      -- YYYY-MM-DD oder --MM-DD (Jahr unbekannt)
+    phones     TEXT NOT NULL DEFAULT '[]', -- [{"label": "Mobil", "value": "+49 …"}]
+    emails     TEXT NOT NULL DEFAULT '[]', -- [{"label": "Privat", "value": "…"}]
+    city       TEXT,                      -- Wohnort
+    address    TEXT,
+    website    TEXT,
+    linkedin   TEXT,
+    instagram  TEXT,
+    links      TEXT NOT NULL DEFAULT '[]', -- weitere Profile: [{"label": "GitHub", "value": "…"}]
+    tags       TEXT NOT NULL DEFAULT '[]',
+    favorite   INTEGER NOT NULL DEFAULT 0,
+    source     TEXT NOT NULL DEFAULT 'app' CHECK (source IN ('app', 'claude', 'import')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS contact_notes ( -- Wissen über eine Person: fortlaufende Einträge mit Datum und Uhrzeit
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact_id INTEGER NOT NULL,
+    text       TEXT NOT NULL,
+    noted_at   TEXT NOT NULL,             -- ISO mit Zeitzone: wann die Information festgehalten wurde
+    source     TEXT NOT NULL DEFAULT 'app' CHECK (source IN ('app', 'claude', 'import')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_notes_contact ON contact_notes(contact_id);
 
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
@@ -227,7 +273,8 @@ class Store:
         self._x("UPDATE meta SET value = value + 1 WHERE key = 'version'")
 
     def _changed(self, kind: str, *ids: int | None) -> None:
-        """Version hochzählen und Beobachter informieren. kind: tasks, quests, sessions, drops, projects oder settings."""
+        """Version hochzählen und Beobachter informieren. kind: tasks, quests, sessions, drops, contacts, projects
+        oder settings."""
         self._bump()
         for listener in self.listeners:
             for ident in ids:
@@ -602,6 +649,143 @@ class Store:
         rows = self._q("""SELECT j.value AS tag FROM drops, json_each(drops.tags) AS j
                           GROUP BY j.value ORDER BY COUNT(*) DESC LIMIT 200""")
         return [r["tag"] for r in rows]
+
+    # --- Kontakte ---------------------------------------------------------
+
+    CONTACT_LISTS = ("phones", "emails", "links", "tags")
+
+    def _contacts(self, rows: list[sqlite3.Row]) -> list[dict]:
+        """Zeilen mit ihren Wissens-Einträgen (neueste zuerst) und dem Anzeigenamen."""
+        out = []
+        for r in rows:
+            c = dict(r)
+            for key in self.CONTACT_LISTS:
+                c[key] = json.loads(c[key])
+            c["favorite"] = bool(c["favorite"])
+            c["name"] = contact_name(c)
+            c["notes"] = []
+            out.append(c)
+        if out:
+            by_id = {c["id"]: c for c in out}
+            marks = ", ".join("?" for _ in by_id) if len(by_id) < 500 else None
+            sql = ("SELECT * FROM contact_notes" + (f" WHERE contact_id IN ({marks})" if marks else "")
+                   + " ORDER BY noted_at DESC, id DESC")
+            for n in self._q(sql, list(by_id) if marks else []):
+                if n["contact_id"] in by_id:
+                    by_id[n["contact_id"]]["notes"].append(dict(n))
+        return out
+
+    def get_contact(self, contact_id: int) -> dict | None:
+        rows = self._contacts(self._q("SELECT * FROM contacts WHERE id = ?", (contact_id,)))
+        return rows[0] if rows else None
+
+    def all_contacts(self) -> list[dict]:
+        return self._contacts(self._q("SELECT * FROM contacts ORDER BY id"))
+
+    def query_contacts(self, where: list[str], params: list, limit: int) -> list[dict]:
+        sql = "SELECT * FROM contacts" + (" WHERE " + " AND ".join(where) if where else "")
+        sql += """ ORDER BY favorite DESC, coalesce(nullif(first_name, ''), nullif(last_name, ''), nickname, company, '')
+                   COLLATE NOCASE, last_name COLLATE NOCASE, id LIMIT ?"""
+        return self._contacts(self._q(sql, [*params, limit]))
+
+    def insert_contacts(self, rows: list[dict], now: str) -> list[int]:
+        """Mehrere auf einmal (Import) in einer Transaktion. "notes" je Zeile: [{"text", "noted_at"?, "source"?}];
+        ohne eigene Quelle bekommen sie die des Kontakts."""
+        ids = []
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                for row in rows:
+                    fields = {**row, "created_at": now, "updated_at": now}
+                    notes = fields.pop("notes", None) or []
+                    for key in self.CONTACT_LISTS:
+                        fields[key] = json.dumps(fields.get(key) or [], ensure_ascii=False)
+                    cols, marks = ", ".join(fields), ", ".join("?" for _ in fields)
+                    contact_id = self._conn.execute(f"INSERT INTO contacts ({cols}) VALUES ({marks})", list(fields.values())).lastrowid
+                    for note in notes:
+                        self._conn.execute(
+                            "INSERT INTO contact_notes (contact_id, text, noted_at, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                            (contact_id, note["text"], note.get("noted_at") or now, note.get("source") or fields.get("source", "app"), now, now))
+                    ids.append(contact_id)
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        self._changed("contacts", *ids)
+        return ids
+
+    def update_contact(self, contact_id: int, fields: dict, now: str) -> dict | None:
+        if not self._q("SELECT 1 FROM contacts WHERE id = ?", (contact_id,)):
+            return None
+        fields = {**fields, "updated_at": now}
+        for key in self.CONTACT_LISTS:
+            if key in fields:
+                fields[key] = json.dumps(fields[key] or [], ensure_ascii=False)
+        assignments = ", ".join(f"{k} = ?" for k in fields)
+        self._x(f"UPDATE contacts SET {assignments} WHERE id = ?", [*fields.values(), contact_id])
+        self._changed("contacts", contact_id)
+        return self.get_contact(contact_id)
+
+    def delete_contact(self, contact_id: int) -> bool:
+        """Löscht den Kontakt samt allem, was über ihn festgehalten wurde."""
+        self._x("DELETE FROM contact_notes WHERE contact_id = ?", (contact_id,))
+        deleted = self._x("DELETE FROM contacts WHERE id = ?", (contact_id,)).rowcount > 0
+        self._changed("contacts", contact_id)
+        return deleted
+
+    def merge_contacts(self, keep_id: int, other_ids: list[int], fields: dict, now: str) -> dict | None:
+        """Lässt other_ids in keep_id aufgehen: fields kommen an den Kontakt, die Einträge der anderen ziehen um
+        (was wortgleich zur selben Zeit schon dasteht, nicht doppelt), dann verschwinden die anderen."""
+        fields = {**fields, "updated_at": now}
+        for key in self.CONTACT_LISTS:
+            if key in fields:
+                fields[key] = json.dumps(fields[key] or [], ensure_ascii=False)
+        marks = ", ".join("?" for _ in other_ids)
+        with self._lock:
+            self._conn.execute("BEGIN")
+            try:
+                self._conn.execute(f"UPDATE contacts SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", [*fields.values(), keep_id])
+                self._conn.execute(
+                    f"""UPDATE contact_notes SET contact_id = ? WHERE contact_id IN ({marks}) AND NOT EXISTS (
+                        SELECT 1 FROM contact_notes k WHERE k.contact_id = ? AND k.text = contact_notes.text AND k.noted_at = contact_notes.noted_at)""",
+                    [keep_id, *other_ids, keep_id])
+                self._conn.execute(f"DELETE FROM contact_notes WHERE contact_id IN ({marks})", other_ids)
+                self._conn.execute(f"DELETE FROM contacts WHERE id IN ({marks})", other_ids)
+                self._conn.execute("COMMIT")
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+        self._changed("contacts", keep_id, *other_ids)
+        return self.get_contact(keep_id)
+
+    def get_contact_note(self, note_id: int) -> dict | None:
+        rows = self._q("SELECT * FROM contact_notes WHERE id = ?", (note_id,))
+        return dict(rows[0]) if rows else None
+
+    def add_contact_note(self, contact_id: int, text: str, noted_at: str, source: str, now: str) -> dict:
+        """Ein neuer Eintrag zählt als Änderung am Kontakt (updated_at), damit „zuletzt“ stimmt."""
+        cur = self._x("INSERT INTO contact_notes (contact_id, text, noted_at, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                      (contact_id, text, noted_at, source, now, now))
+        self._x("UPDATE contacts SET updated_at = ? WHERE id = ?", (now, contact_id))
+        self._changed("contacts", contact_id)
+        return self.get_contact_note(cur.lastrowid)
+
+    def update_contact_note(self, note_id: int, fields: dict, now: str) -> dict | None:
+        note = self.get_contact_note(note_id)
+        if note is None:
+            return None
+        fields = {**fields, "updated_at": now}
+        assignments = ", ".join(f"{k} = ?" for k in fields)
+        self._x(f"UPDATE contact_notes SET {assignments} WHERE id = ?", [*fields.values(), note_id])
+        self._changed("contacts", note["contact_id"])
+        return self.get_contact_note(note_id)
+
+    def delete_contact_note(self, note_id: int) -> dict | None:
+        note = self.get_contact_note(note_id)
+        if note:
+            self._x("DELETE FROM contact_notes WHERE id = ?", (note_id,))
+            self._changed("contacts", note["contact_id"])
+        return note
 
     # --- Fokuszeit --------------------------------------------------------
 

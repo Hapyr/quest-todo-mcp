@@ -13,7 +13,7 @@ zur Zeit, und die erfasste Zeit zeigt, wie viel davon in deine Ziele fließt.
 | ![Wochenrückblick](docs/screenshots/rueckblick.jpg) | ![Quests](docs/screenshots/quests.jpg) |
 | ![Neue Aufgabe per KI](docs/screenshots/neue-aufgabe.jpg) | ![Auf dem Handy](docs/screenshots/handy.jpg) |
 
-Alle Ansichten: Heute, Planen, Liste, Board, Kalender (Monat und Woche), Quests, Rückblick, Fokus, Ablage. Karten
+Alle Ansichten: Heute, Planen, Liste, Board, Kalender (Monat und Woche), Quests, Rückblick, Fokus, Ablage, Kontakte. Karten
 lassen sich ziehen (Status, Datum, Tag im Plan), jede Änderung lässt sich über die Meldung unten
 rückgängig machen, und alle offenen Geräte bleiben in Echtzeit synchron.
 
@@ -119,6 +119,54 @@ Aktive Filter stehen als Chips über den Drops. Dazu Anheften und „Als Aufgabe
 - **Teilen-Menü:** Den POST des Teilen-Menüs fängt der Service Worker ab und speichert Text und Dateien
   zwischen; die Seite lädt sie dann mit der normalen Anmeldung hoch.
 
+## Kontakte
+
+Was man über Menschen weiß, an einem Ort: feste Angaben und darunter ein fortlaufendes Protokoll.
+
+- **Feste Angaben:** Vor- und Nachname, Spitzname, Telefonnummern und E-Mail-Adressen (beliebig viele, jeweils mit
+  Art), Geburtstag (auch ohne Jahr), Wohnort, Adresse, Beziehung, woher man sich kennt, Firma, Position, LinkedIn,
+  Instagram, Website, weitere Profile, Tags und Favorit. Alter und nächster Geburtstag werden daraus berechnet.
+- **Wissen:** Alles andere kommt als Eintrag mit Datum und Uhrzeit dazu – „zieht im Februar um“, „wünscht sich das
+  Kochbuch“. Im Detailblatt steht dafür ein Schnellfeld (Enter hält fest), darunter die Einträge, neueste zuerst.
+  Text und Zeitpunkt lassen sich nachträglich ändern.
+- **Übersicht:** Favoriten oben, sortiert nach Vorname, Nachname oder letzter Änderung. Die Suche oben („/“) durchsucht
+  Namen, Nummern, Firma, Ort, Tags und die Einträge, ohne auf Groß/Klein und Akzente zu achten. Wer so heißt,
+  steht zuerst; bei Treffern in Nummer oder Eintrag zeigt die Zeile die Fundstelle. Wer in den nächsten 14 Tagen Geburtstag hat, steht über der
+  Liste.
+- **Optionen:** Ein Bereich wie in der Ablage. Oben filtern – Favoriten, mit Geburtstag, mit Einträgen, ohne
+  Nummer und E-Mail, ohne Tags, nach Herkunft (selbst angelegt, über Claude, importiert) und nach Tags –, unten
+  verwalten: Importieren, Exportieren, Dubletten, Auswählen, Löschen.
+- **Auswählen und löschen:** Der Avatar ist der Haken; solange ausgewählt wird, wählt ein Tipp auf die Zeile aus.
+  Die Leiste unten führt die Ausgewählten zusammen, exportiert oder löscht sie. **Alle löschen** leert das
+  Adressbuch, bei aktivem Filter nur die gezeigten. Jedes Löschen lässt sich direkt danach zurücknehmen – samt
+  Einträgen.
+- **Gleicher Name, anderer Mensch:** Der Import ergänzt einen vorhandenen Kontakt nur, wenn außer dem Namen nichts
+  dagegen spricht. Haben beide Nummern oder Adressen und keine davon gemeinsam, oder fallen die Geburtstage auf
+  verschiedene Tage, entsteht ein eigener Kontakt; die Meldung nach dem Import nennt die Zahl. Gehören sie doch
+  zusammen, zeigt sie die Dublettensuche.
+- **Dubletten:** Die App schlägt Gruppen vor, die dieselbe Person sein dürften: gleiche Nummer, gleiche
+  E-Mail-Adresse, gleicher Name (auch vertauscht) oder ein Name mit Tippfehler. Pro Gruppe wählst du, wer bleibt;
+  die anderen gehen darin auf – Leeres wird gefüllt, Nummern, Adressen, Tags und Einträge kommen dazu. Gruppen, bei
+  denen der Name gleich ist oder mit Vor- und Nachname im längeren steckt („Max Müller“ und „Max Müller neu“)
+  und keine Nummern sich widersprechen, gelten als eindeutig und lassen sich auf einmal zusammenführen. Eine
+  Gruppe muss nicht als Ganzes zusammen: Wer den Haken verliert, ist ein anderer Mensch und bleibt ein eigener
+  Kontakt – zusammengeführt wird nur der Rest. „Alle verschieden“ hält die ganze Gruppe getrennt. Beides merkt
+  sich die App und fragt nicht wieder, auch nach späterem Zusammenführen oder erneutem Import. Ist eine KI eingerichtet, sucht sie auf Wunsch weiter
+  nach Kurzformen und Zusätzen („Basti“ und „Sebastian“); sie bekommt dafür nur Namen, Spitznamen, Firma und Ort.
+- **Vorschläge der KI:** Im Detailblatt liest **Vorschläge** die Einträge eines Kontakts und schlägt vor, was
+  daraus in die festen Angaben gehört (Wohnort, Firma, Position, Beziehung, Geburtstag …) und welche Tags passen.
+  Übernommen wird nur, was du bestätigst.
+- **Import:** Ein Adressbuch als vCard (`.vcf`, Version 2.1 bis 4.0) über **Importieren**. Wer schon da ist
+  (gleicher Name, bei Karten ohne Namen gleiche Nummer oder Adresse), wird ergänzt statt doppelt angelegt;
+  dieselbe Datei noch einmal einzulesen ändert nichts. Fotos werden nicht übernommen.
+- **Export:** **Exportieren** sichert alle Kontakte – bei aktivem Filter nur die gezeigten – als vCard 3.0. Die
+  Datei geht in jedem Adressbuch auf: Die Einträge stehen dort mit Datum im Notizfeld, Beziehung und
+  „Kennengelernt“ darüber. Was vCard nicht kennt (Favorit, Beziehung, Zeitpunkt und Herkunft jedes Eintrags),
+  steht zusätzlich in `X-TODO-…`-Feldern, die andere Programme überlesen. Hier wieder eingelesen, kommt damit
+  alles unverändert zurück.
+- **Über Claude:** „Merk dir zu Lea, dass sie nach Berlin zieht“ hängt einen Eintrag an (`add_contact_note`),
+  „Wer hat bald Geburtstag?“ fragt `list_birthdays`.
+
 ## Aufgaben per KI anlegen
 
 - **Neue Aufgabe** (Knopf oben in den Aufgaben-Ansichten, am Handy „+“ unten rechts, Taste `N`): Aufgabe in eigenen Worten
@@ -189,6 +237,8 @@ Umgebungsvariablen: `TODO_ACCESS_KEY` (Pflicht, ≥ 24 Zeichen), `TODO_PUBLIC_UR
 `http://localhost:8000`), `TODO_DB_PATH` (Standard `data/todo.db`), `TODO_TIMEZONE` (Standard
 `Europe/Berlin`), `PORT`.
 
+Tests: `uv run python -m unittest discover -s tests`
+
 ## Deployment (Fly.io)
 
 ```sh
@@ -223,6 +273,9 @@ gespeichert):
 
 `overview`, `list_tasks`, `get_task`, `list_projects`, `add_task`, `update_task`, `complete_tasks`, `delete_tasks`,
 `order_day`, `link_drops`, `list_quests`, `add_quest`, `update_quest`, `start_focus`, `stop_focus`, `time_report`
+
+Kontakte: `list_contacts`, `get_contact`, `list_birthdays`, `add_contact`, `update_contact`, `delete_contacts`,
+`add_contact_note`, `update_contact_note`, `delete_contact_notes`, `find_duplicate_contacts`, `merge_contacts`
 
 ## Lizenz
 

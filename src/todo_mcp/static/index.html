@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
 <!-- Nur die verwendeten Symbole laden (wenige KB statt der ganzen Schrift). Neues Symbol? Hier alphabetisch ergänzen. -->
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=add,add_link,add_task,archive,arrow_back,arrow_forward,attach_file,auto_awesome,auto_stories,calendar_month,category,center_focus_strong,check,check_box,check_box_outline_blank,check_circle,checklist,chevron_left,chevron_right,close,content_copy,create_new_folder,delete,description,download,drag_indicator,edit,emoji_events,error,event,event_available,event_busy,expand_less,expand_more,extension,flag,folder,history,image,inbox,info,insights,lightbulb,link,link_off,logout,menu,more_time,notes,notifications,notifications_active,notifications_off,pause,pause_circle,picture_as_pdf,pin,play_arrow,play_circle,push_pin,radio_button_unchecked,restart_alt,rocket_launch,schedule,search,search_off,sell,send,settings,shield,task_alt,timelapse,timer,tune,unarchive,upload,verified_user,view_kanban,view_week,wb_sunny&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=add,add_link,add_task,alternate_email,archive,arrow_back,arrow_forward,attach_file,auto_awesome,auto_stories,badge,cake,calendar_month,call,category,center_focus_strong,check,check_box,check_box_outline_blank,check_circle,checklist,chevron_left,chevron_right,close,content_copy,create_new_folder,delete,delete_sweep,description,diversity_3,download,drag_indicator,edit,edit_note,emoji_events,error,event,event_available,event_busy,expand_less,expand_more,extension,flag,folder,group,handshake,history,home,image,inbox,info,insights,language,lightbulb,link,link_off,location_on,logout,mail,menu,merge,more_time,notes,notifications,notifications_active,notifications_off,pause,pause_circle,person,person_add,picture_as_pdf,pin,play_arrow,play_circle,push_pin,radio_button_unchecked,restart_alt,rocket_launch,schedule,search,search_off,select_all,sell,send,settings,shield,star,task_alt,timelapse,timer,tune,unarchive,upload,verified_user,view_kanban,view_week,wb_sunny,work&display=block" rel="stylesheet">
 <style>
   :root {
     color-scheme: light dark;
@@ -1039,6 +1039,165 @@
   .attachments .file-chip { flex: 1; min-width: 0; }
   .attachments img { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; }
 
+  /* --- Kontakte --- */
+  .avatar {
+    width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-weight: 500; font-size: 15px;
+    color: var(--c, var(--text-2)); background: color-mix(in srgb, var(--c, var(--text-3)) 15%, var(--surface));
+  }
+  .avatar.lg { width: 56px; height: 56px; font-size: 20px; }
+  .avatar .icon { font-size: 22px; }
+  .ct-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .ct-tools .grow { flex: 1; }
+  .ct-name .star { color: #f9ab00; }
+  #ct-panel .df-foot label.btn { cursor: pointer; }
+  #ct-panel .df-foot .btn { padding: 0 10px; }
+  #ct-panel .df-foot .btn[aria-pressed="true"] { background: var(--primary-container); color: var(--on-primary-container); }
+  /* Auswahl: Der Avatar wird zum Haken – beim Überfahren, und überall, solange ausgewählt wird */
+  .ct-pick { position: relative; display: grid; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; flex-shrink: 0; color: inherit; font: inherit; }
+  .ct-pick .ck { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; background: var(--surface); box-shadow: inset 0 0 0 2px var(--outline);
+    color: transparent; opacity: 0; transition: opacity .12s; }
+  .ct-pick .ck .icon { font-size: 20px; }
+  .ct-selecting .ct-pick .ck, .ct-pick:focus-visible .ck { opacity: 1; }
+  @media (hover: hover) { .ct-row:hover .ct-pick .ck { opacity: 1; } .ct-pick:hover .ck { color: var(--text-3); } }
+  .ct-pick[aria-pressed="true"] .ck { opacity: 1; background: var(--primary); box-shadow: none; color: var(--on-primary); }
+  .ct-row.sel { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+  .sel-bar .btn.danger:not(.armed):not(:disabled) { color: var(--danger); }
+  .sel-bar .btn:disabled { opacity: .4; }
+  body:has(.ct-selecting) .fab { display: none; }
+  .ct-selecting { padding-bottom: 96px; }
+  /* Dubletten */
+  .dup { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px 8px; margin-top: 12px; }
+  .dup-head { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+  .dup-head .tag .icon { font-size: 14px; }
+  .dup-row { display: flex; align-items: center; gap: 12px; padding: 0 6px; margin: 0 -6px; border-radius: 12px; }
+  .dup-row:hover { background: var(--hover); }
+  .dup-row input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--primary); cursor: pointer; }
+  .dup-pick { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 8px 0; cursor: pointer; }
+  .dup-pick input { position: absolute; opacity: 0; pointer-events: none; }
+  .dup-pick:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
+  .dup-row.out .dup-pick { cursor: default; }
+  .dup-row.out .avatar, .dup-row.out .ct-sub { opacity: .55; }
+  .dup-row .own { height: 20px; font-size: 11px; }
+  .dup-note { color: var(--text-2); font-size: 13px; }
+  .dup-row .ct-main { display: block; }
+  .dup-row .ct-sub { display: block; white-space: normal; overflow-wrap: anywhere; }
+  .dup-row .ct-sub.dim { color: var(--text-3); font-size: 12px; }
+  .dup-row .keep { display: none; height: 20px; font-size: 11px; color: var(--primary); background: var(--primary-container); }
+  .dup-row:has(input[type=radio]:checked) .keep { display: inline-flex; }
+  @media (prefers-color-scheme: dark) { .dup-row .keep { color: var(--on-primary-container); } }
+  .dup-foot { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+  .dup-foot .grow, .dup-sheet .sheet-foot .grow { flex: 1; }
+  .dup-sheet .sheet-foot .btn .spinner { margin-right: 4px; }
+  .dup-sheet .empty { padding: 32px 0 16px; }
+  /* Vorschläge der KI im Detailblatt */
+  .sugg { margin: 4px 0 10px; padding: 6px 6px 6px 14px; border-radius: 16px; background: var(--container); }
+  .sugg-h { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; color: var(--text-2); }
+  .sugg-h .icon { font-size: 18px; color: var(--primary); }
+  .sugg-h .grow { flex: 1; }
+  .sugg-h .icon-btn .icon { color: inherit; }
+  .sugg-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--divider); }
+  .sugg-row > .icon { font-size: 20px; color: var(--text-3); flex-shrink: 0; }
+  .sugg-row .tx { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .sugg-row .tx b { font-weight: 500; }
+  .sugg-row .tx s { color: var(--text-3); margin-left: 8px; }
+  .sugg-row .tx small { display: block; color: var(--text-3); font-size: 12px; margin-top: 2px; }
+  .sugg-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0; }
+  .sugg-tags .chip .icon { font-size: 16px; margin-left: -4px; }
+  .ct-row { display: flex; align-items: center; gap: 14px; padding: 10px 16px; cursor: pointer; outline-offset: -2px; }
+  .ct-row + .ct-row { border-top: 1px solid var(--divider); }
+  .ct-row:hover { background: var(--hover); }
+  .ct-main { flex: 1; min-width: 0; }
+  .ct-name { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+  .ct-name b { font-weight: 500; }
+  .ct-name .tx, .ct-sub, .ct-last .tx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ct-name .star { font-size: 16px; flex-shrink: 0; }
+  .ct-sub { color: var(--text-2); font-size: 13px; }
+  .ct-last { display: flex; align-items: center; gap: 5px; margin-top: 1px; color: var(--text-3); font-size: 13px; }
+  .ct-last .icon { font-size: 16px; flex-shrink: 0; }
+  .ct-last .when { flex-shrink: 0; }
+  .ct-last .when::before { content: "· "; }
+  .ct-side { display: flex; align-items: center; gap: 6px; flex-shrink: 0; max-width: 45%; overflow: hidden; }
+  .tag.bday { color: var(--primary); background: var(--primary-container); }
+  @media (prefers-color-scheme: dark) { .tag.bday { color: var(--on-primary-container); } }
+  .notice .link-btn { font-weight: 500; }
+  .empty .actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+  .empty .actions .btn { cursor: pointer; }
+  .empty .actions .btn .icon { font-size: 20px; color: inherit; opacity: 1; }
+  /* Detailblatt eines Kontakts: oben die festen Angaben, darunter das Wissen als Zeitleiste */
+  .ct-head { align-items: center; gap: 14px; }
+  .ct-id { flex: 1; min-width: 0; }
+  .ct-id h3 { font-size: 22px; font-weight: 400; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+  .ct-id .sub { color: var(--text-2); font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
+  .ct-head .tools .icon-btn[aria-pressed="true"] .icon { color: #f9ab00; }
+  .ct-sheet .props { grid-template-columns: 148px minmax(0, 1fr); }
+  .ct-sheet .props:empty { display: none; }
+  #ct-top + .sheet-sec { border-top: 0; margin-top: 6px; }
+  .pv-link, .pv-text { padding: 6px 8px; border-radius: 8px; font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+  .pv-link { color: var(--primary); text-decoration: none; flex: 0 1 auto; }
+  /* Nummer oder Adresse und der Kopierknopf bleiben in einer Zeile, auch wenn die Adresse umbricht */
+  .pv:has(> [data-copy]) { flex-wrap: nowrap; }
+  .pv-link:hover { background: var(--hover); }
+  .pv-text.pre { white-space: pre-line; }
+  .pv a.tag { text-decoration: none; }
+  .pv a.tag:hover { background: var(--outline); }
+  .pv .tag + .tag, .pv .pv-text + .tag { margin-left: 2px; }
+  .note-add { display: flex; align-items: flex-end; gap: 6px; padding: 4px 4px 4px 16px; border-radius: 22px; background: var(--field); }
+  .note-add:focus-within { background: var(--container-high); }
+  .note-add textarea, .kn-edit textarea {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; resize: none; color: var(--text);
+    font: inherit; font-size: 14.5px; line-height: 1.5; padding: 7px 0; max-height: 200px;
+  }
+  .note-add textarea::placeholder { color: var(--text-3); }
+  .note-add .send { width: 36px; height: 36px; background: var(--primary); color: var(--on-primary); }
+  .note-add .send .icon { font-size: 18px; }
+  .timeline { margin-top: 16px; }
+  .kn { position: relative; padding: 0 0 14px 22px; }
+  .kn::before { content: ""; position: absolute; left: 3px; top: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 2px var(--primary); }
+  .kn::after { content: ""; position: absolute; left: 6px; top: 24px; bottom: -6px; width: 1px; background: var(--divider); }
+  .kn:last-child::after { display: none; }
+  .kn-head { display: flex; align-items: center; gap: 8px; height: 28px; font-size: 12px; color: var(--text-3); }
+  .kn-head time { color: var(--text-2); font-weight: 500; }
+  .kn-tools { margin-left: auto; display: flex; opacity: 0; transition: opacity .12s; }
+  .kn:hover .kn-tools, .kn:focus-within .kn-tools { opacity: 1; }
+  @media (hover: none) { .kn-tools { opacity: 1; } }
+  .kn-tools .icon-btn { width: 28px; height: 28px; }
+  .kn-tools .icon-btn:not(.armed) .icon { font-size: 16px; }
+  .kn-tools .icon-btn.armed { height: 26px; font-size: 12px; }
+  .kn-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.5; }
+  .kn-text a { color: var(--primary); }
+  .kn-edit textarea { display: block; width: 100%; padding: 8px 12px; border-radius: 12px; background: var(--field); }
+  .kn-edit-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .kn-edit-row input { height: 36px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); padding: 0 8px; font: inherit; font-size: 13px; }
+  .kn-edit-row .grow { flex: 1; }
+  .kn-edit-row .btn { height: 36px; padding: 0 14px; }
+  /* Formular: Namen groß im Kopf, darunter die Angaben in drei Gruppen */
+  .name-pair { flex: 1; min-width: 0; display: flex; gap: 2px; margin-left: -10px; }
+  .name-pair input {
+    flex: 1; min-width: 0; font: inherit; font-size: 22px; line-height: 1.3; color: var(--text); border: 0; background: transparent;
+    padding: 6px 10px; border-radius: 8px; outline: none;
+  }
+  .name-pair input::placeholder { color: var(--text-3); }
+  .name-pair input:hover { background: var(--field); }
+  .name-pair input:focus { background: var(--container-high); }
+  /* Der Vorname ist so breit wie sein Text, damit der Nachname direkt daneben steht */
+  @supports (field-sizing: content) { .name-pair input:first-child { flex: 0 1 auto; field-sizing: content; min-width: 3ch; max-width: 60%; } }
+  .sheet-foot .grow { flex: 1; }
+  .ct-cap { font-size: 12px; font-weight: 500; color: var(--text-3); letter-spacing: .04em; margin: 18px 2px 0; }
+  .ct-cap + .props { margin-top: 6px; }
+  .ct-form .pv > input, .ct-form .pv > textarea, .ents { flex: 1; min-width: 0; }
+  .ct-form .pv > textarea {
+    border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; line-height: 1.45; padding: 6px 8px;
+    border-radius: 8px; outline: none; resize: none;
+  }
+  .ct-form .pv > textarea::placeholder { color: var(--text-3); }
+  .ct-form .pv > textarea:hover { background: var(--hover); }
+  .ct-form .pv > textarea:focus { background: var(--container-high); }
+  .ent { display: flex; align-items: center; gap: 2px; }
+  .ent [data-ent-value] { flex: 1; }
+  .ent select, .ent .ent-label { flex: 0 0 104px; width: 104px; color: var(--text-2); }
+  .ct-form .first-note { margin-top: 14px; min-height: 72px; padding: 10px 14px; border-radius: 12px; background: var(--field); }
+  .ct-form .first-note:focus { background: var(--container-high); }
+
   @media (max-width: 760px) {
     .dlg { padding: 20px 16px; }
     .seg-status label > span .icon { display: none; }
@@ -1148,6 +1307,22 @@
     .ladder li { grid-template-columns: 72px 1fr; gap: 12px; }
     .guide-wrap, .guide-top { padding-left: 16px; padding-right: 16px; }
     .principle h2 { font-size: 25px; }
+    .ct-row { padding: 10px 12px; gap: 12px; }
+    .ct-side .tag:not(.bday) { display: none; }
+    .ct-tools .segmented button { padding: 0 12px; }
+    /* vier Aktionen passen am Handy nur als Symbole nebeneinander */
+    .ct-selecting ~ .sel-bar { gap: 0; padding-left: 16px; }
+    .ct-selecting ~ .sel-bar .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .ct-selecting ~ .sel-bar .btn { padding: 0 10px; flex-shrink: 0; }
+    .ct-selecting ~ .sel-bar .btn .icon { display: inline-block; margin: 0; }
+    .ct-selecting ~ .sel-bar .btn .lb { display: none; }
+    #ct-panel .df-foot .grow { display: none; }
+    .sugg-row { flex-wrap: wrap; }
+    .sugg-row .tx { flex-basis: calc(100% - 40px); }
+    .ct-sheet .props { grid-template-columns: 132px minmax(0, 1fr); }
+    .ct-sheet .pk { gap: 8px; }
+    .name-pair input { font-size: 20px; padding: 6px 8px; }
+    .ent select, .ent .ent-label { flex-basis: 88px; width: 88px; }
   }
 </style>
 </head>
@@ -1183,6 +1358,7 @@
     <button class="side-item" data-view="review" title="Rückblick"><span class="icon">insights</span><span class="label">Rückblick</span></button>
     <div class="side-cap">Daneben</div>
     <button class="side-item" data-view="drops" title="Ablage"><span class="icon">inbox</span><span class="label">Ablage</span></button>
+    <button class="side-item" data-view="contacts" title="Kontakte"><span class="icon">group</span><span class="label">Kontakte</span></button>
   </div>
   <div class="side-foot">
     <button class="side-item" data-guide="" title="Prinzipien & Anleitung (?)"><span class="icon">auto_stories</span><span class="label">Anleitung</span></button>
@@ -1218,7 +1394,7 @@ const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
 const WD_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WD_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const QUEST_COLORS = ["#d93025", "#1a73e8", "#1e8e3e", "#9334e6", "#e8710a", "#12b5cb", "#e52592", "#f9ab00"];
-const VIEWS = ["today", "plan", "list", "board", "calendar", "quests", "review", "drops"];
+const VIEWS = ["today", "plan", "list", "board", "calendar", "quests", "review", "drops", "contacts"];
 
 const state = {
   tasks: [], quests: [], sessions: [], projects: [], settings: { weekly_target_hours: 20 },
@@ -1226,6 +1402,8 @@ const state = {
   view: "today", project: null, query: "",
   calMonth: null, calSelected: null, calMode: "month", calWeek: null, pending: 0,
   planWeek: null, reviewWeek: null, questTab: "active", focusTask: null, scroll: {},
+  contacts: [], ctSort: "first", ctF: { flags: new Set(), sources: new Set(), tags: new Set() }, ctOpen: false,
+  ctSel: new Set(), ctSelMode: false, ctDup: null, ctSugg: null, noteEdit: null,
   drops: [], dropSel: new Set(), dropF: dfEmpty(), dfOpen: false, dropView: "time", dropArchive: false, dropDraft: "", dropFiles: [], dropLimit: 200,
 };
 
@@ -1234,6 +1412,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
 state.dropView = ["time", "cat", "tag"].includes(store.get("dropView")) ? store.get("dropView") : "time";
+state.ctSort = ["first", "last", "recent"].includes(store.get("ctSort")) ? store.get("ctSort") : "first";
 
 // --- Hilfen ---------------------------------------------------------------
 
@@ -1959,7 +2138,7 @@ function renderReview() {
   </div>`;
 }
 
-const VIEW_LABELS = { today: "Heute", plan: "Planen", list: "Liste", board: "Board", calendar: "Kalender", quests: "Quests", review: "Rückblick", drops: "Ablage" };
+const VIEW_LABELS = { today: "Heute", plan: "Planen", list: "Liste", board: "Board", calendar: "Kalender", quests: "Quests", review: "Rückblick", drops: "Ablage", contacts: "Kontakte" };
 const TASK_VIEWS = ["today", "plan", "list", "board", "calendar"];
 const PROJECT_VIEWS = ["today", "plan", "list", "board", "calendar", "drops"]; // nur dort filtert ein Projekt
 
@@ -1970,6 +2149,7 @@ function renderChips() {
   if (state.project && !projects.includes(state.project)) state.project = null;
   // Kopfzeile: wo man ist, in welchem Projekt (Umschalter), und ein Tipp zur Ablage bzw. zurück zu Heute
   document.getElementById("view-title").textContent = VIEW_LABELS[state.view] || "Aufgaben";
+  document.getElementById("q").placeholder = { contacts: "Kontakte durchsuchen", drops: "Ablage durchsuchen" }[state.view] || "Suchen";
   const p = state.project;
   const path = p ? projParts(p).map((x, i, all) => i < all.length - 1 ? `<span class="up">${esc(x)} › </span>` : esc(x)).join("") : "Alle Projekte";
   document.getElementById("view-filter").innerHTML = PROJECT_VIEWS.includes(state.view)
@@ -1977,9 +2157,17 @@ function renderChips() {
         ${p ? `<span class="dot" style="background:${projectColor(p)}"></span>` : `<span class="icon">folder</span>`}
         <span class="tx">${path}</span><span class="icon caret">expand_more</span></button>
       ${p ? `<button class="icon-btn scope-x" data-project="" title="Alle Projekte zeigen" aria-label="Projektfilter aufheben"><span class="icon">close</span></button>` : ""}` : "";
-  // „Neue Aufgabe“ nur dort, wo man mit Aufgaben arbeitet; die Ablage hat ihr eigenes Notizfeld
-  const tasky = TASK_VIEWS.includes(state.view);
-  for (const b of document.querySelectorAll(".new-btn, .fab")) b.hidden = !tasky;
+  // „Neue Aufgabe“ nur dort, wo man mit Aufgaben arbeitet; die Ablage hat ihr eigenes Notizfeld.
+  // Bei den Kontakten legt derselbe Knopf einen Kontakt an.
+  const tasky = TASK_VIEWS.includes(state.view), people = state.view === "contacts";
+  const label = people ? "Neuer Kontakt" : "Neue Aufgabe";
+  for (const b of document.querySelectorAll(".new-btn, .fab")) {
+    b.hidden = !tasky && !people;
+    b.querySelector(".icon").textContent = people ? "person_add" : "add";
+    b.title = `${label} (N)`;
+    b.setAttribute("aria-label", label);
+    if (b.classList.contains("new-btn")) b.lastElementChild.textContent = label;
+  }
   const quick = document.getElementById("quick-view"), toDrops = state.view !== "drops";
   quick.dataset.view = toDrops ? "drops" : "today";
   quick.title = toDrops ? "Ablage" : "Heute";
@@ -2419,7 +2607,7 @@ async function setDropsProject(ids, path, undoable = true) {
 
 const RENDERERS = {
   today: renderToday, plan: renderPlan, list: renderList, board: renderBoard,
-  calendar: renderCalendar, quests: renderQuests, review: renderReview, drops: renderDrops,
+  calendar: renderCalendar, quests: renderQuests, review: renderReview, drops: renderDrops, contacts: renderContacts,
 };
 
 // Scrollposition von Zeitleiste und Wochenplan über Neuzeichnen hinweg behalten
@@ -2467,6 +2655,7 @@ function render() {
   }
   if (keep) { const el = document.getElementById(keep); el?.focus(); if (keepCaret) el?.setSelectionRange(...keepCaret); }
   renderFocus();
+  refreshContactSheet();
   if (document.getElementById("proj").open) renderProjects();
 }
 
@@ -2477,13 +2666,13 @@ const toApi = (k, v) => v !== null && v !== undefined ? v : k === "priority" ? "
 const toLocal = (k, v) => (k === "priority" && v === "none") || (k === "quest_id" && !v) || (v === "" && k !== "notes") ? null : v;
 
 let snackTimer;
-function snackbar(text, undo, label = "Rückgängig") {
+function snackbar(text, undo, label = "Rückgängig", stay = 0) {
   const el = document.getElementById("snack");
   el.innerHTML = `<span>${esc(text)}</span>${undo ? `<button type="button">${esc(label)}</button>` : ""}`;
   if (undo) el.querySelector("button").onclick = () => { el.classList.remove("show"); undo(); };
   el.classList.add("show");
   clearTimeout(snackTimer);
-  snackTimer = setTimeout(() => el.classList.remove("show"), undo ? 6000 : 3500);
+  snackTimer = setTimeout(() => el.classList.remove("show"), stay || (undo ? 6000 : 3500));
 }
 
 const api = (method, id, body) => call(method, `/api/tasks/${id}`, body);
@@ -3935,6 +4124,906 @@ document.addEventListener("change", (e) => {
   if (name !== old) categoryAction("rename", old, name, dropCats().some((c) => c.toLowerCase() === name.toLowerCase() && c !== old) ? "Kategorien zusammengeführt" : "Umbenannt");
 });
 
+// --- Kontakte -----------------------------------------------------------------
+// Menschen, die ich kenne: feste Angaben und darunter fortlaufend, was ich über sie weiß – jeder Eintrag mit Datum und Uhrzeit.
+
+const CT_SOURCES = { app: "angelegt", claude: "über Claude angelegt", import: "importiert" };
+const NOTE_SOURCES = { claude: "über Claude", import: "aus dem Import" };
+const PHONE_LABELS = ["Mobil", "Privat", "Arbeit", "Fax", "Sonstige"];
+const MAIL_LABELS = ["Privat", "Arbeit", "Sonstige"];
+const RELATIONS = ["Familie", "Partnerin", "Partner", "Freundin", "Freund", "Kollegin", "Kollege", "Kundin", "Kunde", "Nachbarin", "Nachbar", "Bekannte", "Bekannter"];
+const CT_TEXT = ["first_name", "last_name", "nickname", "company", "job_title", "relation", "how_met", "city", "address", "website", "linkedin", "instagram"];
+const ctCollator = new Intl.Collator("de", { sensitivity: "base", numeric: true });
+const contactById = (id) => state.contacts.find((c) => c.id === id);
+const ctFirst = (c) => c.first_name || c.nickname || c.name;
+
+function putContact(c) {
+  state.contacts = [...state.contacts.filter((x) => x.id !== c.id), c].sort((a, b) => a.id - b.id);
+}
+
+function avatar(c, cls = "") {
+  const parts = [c.first_name, c.last_name].filter(Boolean);
+  const words = (parts.length ? parts : c.name.split(/\s+/)).map((w) => [...w]);
+  const initials = (words.length > 1 ? words[0][0] + words.at(-1)[0] : words[0].slice(0, 2).join("")).toUpperCase();
+  let hash = 0;
+  for (const ch of c.name) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return `<span class="avatar ${cls}" style="--c:${HUES[hash % HUES.length]}" aria-hidden="true">${/^\p{L}/u.test(initials) ? esc(initials) : `<span class="icon">person</span>`}</span>`;
+}
+
+/** Geburtstag (YYYY-MM-DD oder --MM-DD): Tag, nächster Termin, Alter. */
+function bday(value) {
+  if (!value) return null;
+  const year = value.startsWith("--") ? null : Number(value.slice(0, 4));
+  const [m, d] = value.slice(-5).split("-").map(Number);
+  const today = parseDate(state.today);
+  let next = new Date(today.getFullYear(), m - 1, d);
+  if (next < today) next = new Date(today.getFullYear() + 1, m - 1, d);
+  const inDays = Math.round((next - today) / 86400000);
+  const turns = year ? next.getFullYear() - year : null;
+  return { year, m, d, inDays, turns, age: year ? turns - (inDays ? 1 : 0) : null };
+}
+const bdayText = (b) => `${b.d}. ${MONTHS[b.m - 1]}${b.year ? " " + b.year : ""}`;
+const bdayIn = (n) => (n === 0 ? "heute" : n === 1 ? "morgen" : `in ${n} Tagen`);
+const bdayField = (v) => (!v ? "" : v.startsWith("--") ? `${v.slice(5, 7)}.${v.slice(2, 4)}.` : `${v.slice(8, 10)}.${v.slice(5, 7)}.${v.slice(0, 4)}`);
+
+// Adressen aus Kontaktfeldern: nur http(s), damit kein anderes Schema als Link in der Seite landet
+const safeUrl = (v) => (/^https?:\/\//i.test(v) ? v : "https://" + v.replace(/^[a-z]+:/i, "").replace(/^\/+/, ""));
+const looksLikeUrl = (v) => /^https?:\/\//i.test(v) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(v);
+const linkedinUrl = (v) => (/^https?:\/\//i.test(v) || v.includes("linkedin.") ? safeUrl(v) : `https://www.linkedin.com/in/${encodeURIComponent(v)}`);
+const instagramUrl = (v) => (/^https?:\/\//i.test(v) || v.includes("instagram.") ? safeUrl(v) : `https://www.instagram.com/${encodeURIComponent(v.replace(/^@/, ""))}/`);
+
+// Suche ohne Groß/Klein und Akzente: „muller“ findet Müller, „rene“ findet René
+const ctFold = (text) => text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
+const ctWords = () => ctFold(state.query.trim()).split(/\s+/).filter(Boolean);
+const ctNameHay = (c) => (c._nameHay ||= ctFold([c.name, c.nickname].filter(Boolean).join(" ")));
+function ctHay(c) {
+  return (c._hay ||= ctFold([c.name, c.nickname, c.company, c.job_title, c.relation, c.how_met, c.city, c.address, ...c.tags.map((t) => "#" + t),
+    ...c.phones.flatMap((p) => [p.value, p.value.replace(/\D/g, "")]), ...c.emails.map((e) => e.value), ...c.notes.map((n) => n.text)]
+    .filter(Boolean).join("\n")));
+}
+
+// Filter wie in der Ablage: in einer Gruppe „oder“, zwischen den Gruppen „und“; die Merkmale oben schränken jeweils weiter ein
+const CT_FLAGS = [
+  ["fav", "star", "Favoriten", (c) => c.favorite],
+  ["bday", "cake", "Mit Geburtstag", (c) => Boolean(c.birthday)],
+  ["notes", "edit_note", "Mit Einträgen", (c) => c.notes.length > 0],
+  ["bare", "call", "Ohne Nummer und E-Mail", (c) => !c.phones.length && !c.emails.length],
+  ["untagged", "sell", "Ohne Tags", (c) => !c.tags.length],
+];
+const CT_ORIGINS = [["app", "Selbst angelegt"], ["claude", "Über Claude"], ["import", "Importiert"]];
+const ctCount = () => state.ctF.flags.size + state.ctF.sources.size + state.ctF.tags.size;
+const ctSelecting = () => state.ctSelMode || state.ctSel.size > 0;
+
+function ctPasses(c, skip) {
+  const F = state.ctF;
+  if (skip !== "flags") for (const [key, , , test] of CT_FLAGS) if (F.flags.has(key) && !test(c)) return false;
+  if (skip !== "sources" && F.sources.size && !F.sources.has(c.source)) return false;
+  if (skip !== "tags" && F.tags.size && !c.tags.some((t) => F.tags.has(t))) return false;
+  return true;
+}
+
+function contactList(skip) {
+  const words = ctWords();
+  return state.contacts.filter((c) => ctPasses(c, skip) && words.every((w) => ctHay(c).includes(w)));
+}
+
+function ctClearFilters() {
+  for (const set of Object.values(state.ctF)) set.clear();
+  dfRemove("q:");
+}
+
+const ctSortKey = (c) => (state.ctSort === "last" ? [c.last_name, c.first_name] : [c.first_name, c.last_name]).filter(Boolean).join(" ") || c.name;
+const ctLetter = (key) => { const ch = (key.normalize("NFD")[0] || "").toUpperCase(); return /[A-Z]/.test(ch) ? ch : "#"; };
+
+// Der Teil, nach dem sortiert wird, steht etwas kräftiger – so findet das Auge die Reihenfolge
+function ctNameHtml(c) {
+  if (!c.first_name || !c.last_name) return `<b>${esc(c.name)}</b>`;
+  return state.ctSort === "last" ? `${esc(c.first_name)} <b>${esc(c.last_name)}</b>` : `<b>${esc(c.first_name)}</b> ${esc(c.last_name)}`;
+}
+
+function contactRow(c) {
+  const work = [c.job_title, c.company === c.name ? "" : c.company].filter(Boolean).join(", ");
+  const reach = [c.phones[0]?.value, c.emails[0]?.value].find((v) => v && v !== c.name);
+  let sub = [c.relation, work, c.city].filter(Boolean).join(" · ") || reach || "";
+  let note = c.notes[0], line = note?.text.split("\n")[0];
+  const words = ctWords();
+  if (words.length && !words.every((w) => ctNameHay(c).includes(w))) { // zeigen, wo die Suche getroffen hat: die Nummer, die Adresse, der Eintrag
+    const hit = (text) => words.some((w) => ctFold(text).includes(w));
+    const found = [...c.phones, ...c.emails].find((e) => hit(e.value) || hit(e.value.replace(/\D/g, "")));
+    if (found && !hit(sub)) sub = [found.value, sub].filter(Boolean).join(" · ");
+    const match = c.notes.find((n) => hit(n.text));
+    if (match) { note = match; line = match.text.split("\n").find(hit); }
+  }
+  const b = bday(c.birthday);
+  const sel = state.ctSel.has(c.id);
+  return `<div class="ct-row ${sel ? "sel" : ""}" data-contact="${c.id}" role="button" tabindex="0" aria-label="${esc(c.name)}">
+    <button class="ct-pick" data-ct-pick="${c.id}" aria-pressed="${sel}" title="Auswählen" aria-label="${esc(c.name)} auswählen">${avatar(c)}<span class="ck"><span class="icon">check</span></span></button>
+    <div class="ct-main">
+      <div class="ct-name"><span class="tx">${ctNameHtml(c)}</span>${c.favorite ? `<span class="icon fill star" title="Favorit">star</span>` : ""}</div>
+      ${sub ? `<div class="ct-sub">${esc(sub)}</div>` : ""}
+      ${note ? `<div class="ct-last"><span class="icon">edit_note</span><span class="tx">${esc(line)}</span><span class="when">${noteDay(note.noted_at)}</span></div>` : ""}
+    </div>
+    <div class="ct-side">${b && b.inDays <= 30 ? `<span class="tag bday" title="${esc(bdayText(b))}"><span class="icon">cake</span>${bdayIn(b.inDays)}</span>` : ""}
+      ${c.tags.slice(0, 2).map((t) => `<button class="tag" data-ct-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>
+  </div>`;
+}
+
+const ctImportLabel = (cls, inner) => `<label class="${cls}" title="Adressbuch als vCard (.vcf) einlesen. Wer schon da ist, wird ergänzt statt doppelt angelegt.">${inner}
+  <input type="file" id="vcf-file" accept=".vcf,.vcard,text/vcard,text/x-vcard" hidden></label>`;
+
+// Optionen: oben filtern, unten das Adressbuch verwalten – wie der Bereich in der Ablage
+function ctPanel(shown) {
+  const F = state.ctF, all = state.contacts;
+  const opt = (group, v, label, n, icon) => `<button class="chip ${n || F[group].has(v) ? "" : "zero"}" data-ct-f="${group}:${esc(v)}" aria-pressed="${F[group].has(v)}">
+    ${icon ? `<span class="icon">${icon}</span>` : ""}${esc(label)} <span class="n">${n}</span></button>`;
+  const sec = (title, inner, group) => `<section class="df-sec"><h4>${title}${group && F[group].size ? `<button class="link-btn" data-ct-x="${group}:*">leeren</button>` : ""}</h4><div class="df-opts">${inner}</div></section>`;
+  const inFlags = contactList("flags"), inSources = contactList("sources");
+  const flags = CT_FLAGS.map(([key, icon, label, test]) => opt("flags", key, label, inFlags.filter((c) => [...F.flags, key].every((k) => CT_FLAGS.find((f) => f[0] === k)[3](c))).length, icon)).join("");
+  const origins = CT_ORIGINS.map(([key, label]) => [key, label, inSources.filter((c) => c.source === key).length])
+    .filter(([key, , n]) => n || F.sources.has(key)).map(([key, label, n]) => opt("sources", key, label, n)).join("");
+  const tagN = new Map();
+  for (const c of contactList("tags")) for (const t of c.tags) tagN.set(t, (tagN.get(t) || 0) + 1);
+  for (const t of F.tags) if (!tagN.has(t)) tagN.set(t, 0);
+  const tags = [...tagN].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, n]) => opt("tags", t, "#" + t, n)).join("");
+  const filtered = shown.length !== all.length;
+  return `<div class="df-panel" id="ct-panel"><div class="df-grid">
+    ${sec("Anzeigen", flags, "flags")}
+    ${origins ? sec("Herkunft", origins, "sources") : ""}
+    ${tags ? sec("Tags", tags, "tags") : ""}
+  </div>
+  <div class="df-foot">
+    ${ctImportLabel("btn text", `<span class="icon">upload</span>Importieren`)}
+    <button class="btn text" data-ct-export ${shown.length ? "" : "disabled"} title="Als vCard (.vcf) sichern – mit allen Einträgen. Die Datei geht in jedem Adressbuch auf und lässt sich hier wieder einlesen."><span class="icon">download</span>Exportieren${filtered ? `<small>${shown.length}</small>` : ""}</button>
+    <button class="btn text" data-ct-dups title="Kontakte finden, die dieselbe Person sind, und zusammenführen"><span class="icon">merge</span>Dubletten</button>
+    <button class="btn text" data-ct-selmode aria-pressed="${ctSelecting()}" title="Mehrere Kontakte auswählen: löschen, exportieren, zusammenführen"><span class="icon">checklist</span>Auswählen</button>
+    <button class="btn text danger" data-ct-wipe ${shown.length ? "" : "disabled"} title="${filtered ? "Löscht die gezeigten Kontakte" : "Löscht das ganze Adressbuch"} – lässt sich direkt danach zurücknehmen"><span class="icon">delete_sweep</span>${filtered ? `${shown.length} gezeigte löschen` : "Alle löschen"}</button>
+    <span class="grow"></span>
+    ${ctCount() || state.query.trim() ? `<button class="btn text" data-ct-clear>Alles zurücksetzen</button>` : ""}
+    <button class="btn text" data-ct-open><span class="icon">expand_less</span>Einklappen</button></div></div>`;
+}
+
+function ctActiveChips() {
+  const x = (key, label) => `<button class="chip" aria-pressed="true" data-ct-x="${esc(key)}">${esc(label)}<span class="icon">close</span></button>`;
+  return [...[...state.ctF.flags].map((k) => x("flags:" + k, CT_FLAGS.find((f) => f[0] === k)[2])),
+    ...[...state.ctF.sources].map((k) => x("sources:" + k, CT_ORIGINS.find((o) => o[0] === k)[1])),
+    ...[...state.ctF.tags].map((t) => x("tags:" + t, "#" + t))].join("");
+}
+
+function renderContacts() {
+  const all = state.contacts, F = state.ctF;
+  for (const t of F.tags) if (!all.some((c) => c.tags.includes(t))) F.tags.delete(t);
+  for (const id of state.ctSel) if (!contactById(id)) state.ctSel.delete(id);
+  if (!all.length) state.ctSelMode = false;
+  const list = contactList();
+  const filtered = Boolean(state.query.trim() || ctCount());
+  const selecting = ctSelecting();
+  const panel = (items) => `<div class="panel">${items.map(contactRow).join("")}</div>`;
+  const section = (title, items) => `<section class="group"><h2>${title}<span class="count">${items.length}</span></h2>${panel(items)}</section>`;
+
+  let body;
+  if (!all.length) {
+    body = `<div class="empty"><span class="icon">group</span><h3>Noch keine Kontakte</h3>
+      <p>Hier sammelst du, was du über Menschen weißt: Nummer, Geburtstag, woher ihr euch kennt – und alles, was du dir sonst merken willst.</p>
+      <div class="actions"><button class="btn filled" data-contact-edit=""><span class="icon">person_add</span>Neuer Kontakt</button>
+        ${ctImportLabel("btn outlined", `<span class="icon">upload</span>Adressbuch importieren`)}</div></div>`;
+  } else if (!list.length) {
+    body = `<div class="empty"><span class="icon">search_off</span><h3>Niemand gefunden</h3><p>Kein Kontakt passt zu deiner Suche.</p>
+      <div class="actions"><button class="btn outlined" data-ct-clear>Filter zurücksetzen</button></div></div>`;
+  } else if (state.query.trim()) {
+    // Suche: Wer so heißt, steht oben – zuerst die, deren Name so anfängt. Darunter Treffer in Angaben und Einträgen.
+    const words = ctWords();
+    const starts = (c) => words.every((w) => ctNameHay(c).split(/[\s-]+/).some((part) => part.startsWith(w)));
+    const order = state.ctSort === "recent" ? (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id
+      : (a, b) => ctCollator.compare(ctSortKey(a), ctSortKey(b)) || a.id - b.id;
+    const byName = list.filter((c) => words.every((w) => ctNameHay(c).includes(w))).sort((a, b) => starts(b) - starts(a) || order(a, b));
+    const named = new Set(byName), rest = list.filter((c) => !named.has(c)).sort(order);
+    body = byName.length && rest.length ? section("Name", byName) + section("In Angaben und Einträgen", rest)
+      : `<section class="group">${panel(byName.length ? byName : rest)}</section>`;
+  } else if (state.ctSort === "recent") {
+    body = `<section class="group">${panel([...list].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.id - a.id))}</section>`;
+  } else {
+    const sorted = list.map((c) => [ctSortKey(c), c]).sort((a, b) => ctCollator.compare(a[0], b[0]) || a[1].id - b[1].id);
+    const groups = new Map();
+    for (const [key, c] of sorted) { const l = ctLetter(key); groups.has(l) ? groups.get(l).push(c) : groups.set(l, [c]); }
+    const letters = [...groups].sort((a, b) => (a[0] === "#") - (b[0] === "#") || a[0].localeCompare(b[0]));
+    const favorites = filtered ? [] : sorted.map(([, c]) => c).filter((c) => c.favorite);
+    // Buchstaben als Überschriften lohnen erst bei einem größeren Adressbuch
+    const rest = sorted.length > 24 ? letters.map(([l, items]) => section(l, items)).join("")
+      : favorites.length ? section("Alle", sorted.map(([, c]) => c)) : `<section class="group">${panel(sorted.map(([, c]) => c))}</section>`;
+    body = (favorites.length ? section("Favoriten", favorites) : "") + rest;
+  }
+
+  const soon = filtered || selecting ? [] : all.map((c) => [c, bday(c.birthday)]).filter(([, b]) => b && b.inDays <= 14).sort((a, b) => a[1].inDays - b[1].inDays).slice(0, 6);
+  const n = state.ctSel.size, allShown = list.length > 0 && list.every((c) => state.ctSel.has(c.id));
+
+  // Oben eine Zeile: Sortierung · Optionen. Aktive Filter stehen als Chips darunter, solange der Bereich zu ist.
+  return `<div class="wrap ${selecting ? "ct-selecting" : ""}">
+    ${all.length ? `<div class="ct-tools">
+      <div class="segmented" role="group" aria-label="Sortierung">${[["first", "Vorname"], ["last", "Nachname"], ["recent", "Zuletzt"]]
+        .map(([key, label]) => `<button data-ct-sort="${key}" aria-pressed="${state.ctSort === key}">${label}</button>`).join("")}</div>
+      <button class="chip filter-btn" data-ct-open aria-pressed="${ctCount() > 0}" aria-expanded="${state.ctOpen}" title="Filter, Import und Export, Dubletten, Löschen">
+        <span class="icon">tune</span>Optionen${ctCount() ? ` <span class="n">${ctCount()}</span>` : ""}<span class="icon chev">expand_more</span></button>
+      <span class="grow"></span>
+      <span class="count-note">${filtered ? `${list.length} von ${all.length}` : plural(all.length, "Kontakt", "Kontakte")}</span>
+    </div>
+    ${state.ctOpen ? ctPanel(list) : ctCount() ? `<div class="df-active">${ctActiveChips()}<button class="btn text" data-ct-clear>Alle zurücksetzen</button></div>` : ""}` : ""}
+    ${soon.length ? `<div class="notice"><span class="icon">cake</span><span class="grow">${soon.map(([c, b]) =>
+      `<button class="link-btn" data-contact="${c.id}">${esc(c.name)}</button> ${bdayIn(b.inDays)}${b.turns ? ` (wird ${b.turns})` : ""}`).join(" · ")}</span></div>` : ""}
+    ${body}
+  </div>${selecting ? `<div class="sel-bar" role="toolbar" aria-label="Auswahl">
+    <span class="n">${n ? `${n} ausgewählt` : "Kontakte antippen"}</span>
+    ${list.length ? `<button class="btn text" data-ct-selall>${allShown ? "Keine" : `Alle ${list.length}`}</button>` : ""}
+    <button class="btn text" data-ct-selmerge ${n >= 2 && n <= 8 ? "" : "disabled"} title="Zusammenführen: Die Ausgewählten sind dieselbe Person" aria-label="Zusammenführen"><span class="icon">merge</span><span class="lb">Zusammenführen</span></button>
+    <button class="btn text" data-ct-selexport ${n ? "" : "disabled"} title="Als vCard exportieren" aria-label="Exportieren"><span class="icon">download</span><span class="lb">Exportieren</span></button>
+    <button class="btn text danger" data-ct-seldelete ${n ? "" : "disabled"} title="Löschen" aria-label="Löschen"><span class="icon">delete</span><span class="lb">Löschen</span></button>
+    <button class="icon-btn" data-ct-selclear title="Auswahl beenden (Esc)" aria-label="Auswahl beenden"><span class="icon">close</span></button></div>` : ""}`;
+}
+
+// Detailblatt: lesen und Wissen festhalten; die festen Angaben ändert man über den Stift
+
+// Tag eines Eintrags, gemessen an der Uhr dieses Geräts – dieselbe, in der auch die Uhrzeit dasteht
+function noteDay(iso, long = false) {
+  const d = new Date(iso), today = new Date(now()), diff = daysBetween(isoDate(d), isoDate(today));
+  if (diff === 0) return "Heute";
+  if (diff === 1) return "Gestern";
+  const year = d.getFullYear() !== today.getFullYear() ? " " + d.getFullYear() : "";
+  return long ? `${WD_SHORT[(d.getDay() + 6) % 7]}., ${d.getDate()}. ${MONTHS[d.getMonth()]}${year}` : d.toLocaleDateString("de-DE", { day: "numeric", month: "short" }) + year;
+}
+const noteWhen = (iso) => `${noteDay(iso, true)}, ${hhmm(Date.parse(iso))} Uhr`;
+
+function contactTop(c) {
+  const b = bday(c.birthday);
+  const sub = [c.nickname && c.nickname !== c.name ? `„${c.nickname}“` : "", [c.job_title, c.company === c.name ? "" : c.company].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
+  const copy = (v) => `<button type="button" class="icon-btn clear" data-copy="${esc(v)}" title="Kopieren" aria-label="Kopieren"><span class="icon">content_copy</span></button>`;
+  const text = (v, cls = "") => `<span class="pv-text ${cls}">${esc(v)}</span>`;
+  const link = (url, label) => `<a class="tag" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span class="icon">link</span>${esc(label)}</a>`;
+  const profiles = [
+    c.linkedin ? link(linkedinUrl(c.linkedin), "LinkedIn") : "",
+    c.instagram ? link(instagramUrl(c.instagram), "Instagram") : "",
+    c.website ? link(safeUrl(c.website), hostOf(safeUrl(c.website)) || "Website") : "",
+    ...c.links.map((l) => looksLikeUrl(l.value) ? link(safeUrl(l.value), l.label || hostOf(safeUrl(l.value))) : `<span class="tag">${esc([l.label, l.value].filter(Boolean).join(": "))}</span>`),
+  ].join("");
+  const rows = [
+    ...c.phones.map((p) => propRow("call", esc(p.label || "Telefon"), `<a class="pv-link" href="tel:${esc(p.value.replace(/[^\d+]/g, ""))}">${esc(p.value)}</a>${copy(p.value)}`)),
+    ...c.emails.map((m) => propRow("mail", esc(m.label ? `E-Mail ${m.label}` : "E-Mail"), `<a class="pv-link" href="mailto:${esc(m.value)}">${esc(m.value)}</a>${copy(m.value)}`)),
+    b ? propRow("cake", "Geburtstag", text(bdayText(b) + (b.age !== null ? ` · ${b.age} Jahre` : "")) +
+      (b.inDays <= 60 ? `<span class="tag bday">${bdayIn(b.inDays)}${b.turns ? ` · wird ${b.turns}` : ""}</span>` : "")) : "",
+    c.city ? propRow("location_on", "Wohnort", text(c.city)) : "",
+    c.address ? propRow("home", "Adresse", text(c.address, "pre")) : "",
+    c.relation ? propRow("diversity_3", "Beziehung", text(c.relation)) : "",
+    c.how_met ? propRow("handshake", "Kennengelernt", text(c.how_met)) : "",
+    profiles ? propRow("alternate_email", "Profile", profiles) : "",
+    c.tags.length ? propRow("sell", "Tags", c.tags.map((t) => `<button type="button" class="tag" data-ct-tag="${esc(t)}">#${esc(t)}</button>`).join("")) : "",
+  ].join("");
+  return `<div class="sheet-head ct-head">
+      ${avatar(c, "lg")}
+      <div class="ct-id"><h3>${esc(c.name)}</h3>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
+      <div class="tools">
+        <button type="button" class="icon-btn" data-contact-fav="${c.id}" title="${c.favorite ? "Kein Favorit mehr" : "Als Favorit merken"}" aria-label="Favorit" aria-pressed="${c.favorite}"><span class="icon ${c.favorite ? "fill" : ""}">star</span></button>
+        <button type="button" class="icon-btn" data-contact-edit="${c.id}" title="Angaben bearbeiten" aria-label="Bearbeiten"><span class="icon">edit</span></button>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen"><span class="icon">close</span></button>
+      </div>
+    </div>
+    <div class="props">${rows}</div>
+    ${rows ? "" : `<div class="mat-empty" style="margin-top:12px">Noch keine Angaben. Über den Stift trägst du Nummer, Geburtstag und mehr ein.</div>`}`;
+}
+
+function contactTimeline(c) {
+  if (!c.notes.length) return `<div class="mat-empty">Noch nichts festgehalten. Jeder Eintrag bekommt Datum und Uhrzeit.</div>`;
+  return c.notes.map((n) => {
+    if (n.id === state.noteEdit) {
+      const d = new Date(n.noted_at);
+      return `<form class="kn kn-edit" id="note-edit" data-note="${n.id}" autocomplete="off">
+        <textarea name="text" rows="2" maxlength="5000" required aria-label="Eintrag">${esc(n.text)}</textarea>
+        <div class="kn-edit-row"><input type="datetime-local" name="noted_at" value="${isoDate(d)}T${hhmm(d.getTime())}" required aria-label="Datum und Uhrzeit">
+          <span class="grow"></span><button type="button" class="btn text" data-note-cancel>Abbrechen</button><button type="submit" class="btn filled">Speichern</button></div></form>`;
+    }
+    return `<div class="kn" data-note="${n.id}">
+      <div class="kn-head"><time datetime="${esc(n.noted_at)}" title="${esc(stamp(n.noted_at))}">${noteWhen(n.noted_at)}</time>${NOTE_SOURCES[n.source] ? `<span>${NOTE_SOURCES[n.source]}</span>` : ""}
+        <span class="kn-tools"><button type="button" class="icon-btn" data-note-edit="${n.id}" title="Eintrag ändern" aria-label="Eintrag ändern"><span class="icon">edit</span></button>
+          <button type="button" class="icon-btn" data-note-delete="${n.id}" title="Eintrag löschen" aria-label="Eintrag löschen"><span class="icon">delete</span></button></span></div>
+      <div class="kn-text">${linkify(n.text)}</div></div>`;
+  }).join("");
+}
+
+function openContact(id) {
+  const c = contactById(id);
+  if (!c) return;
+  state.noteEdit = null;
+  if (state.ctSugg?.id !== id) state.ctSugg = null;
+  const meta = [`Nr. ${c.id}`, `${CT_SOURCES[c.source]} ${stamp(c.created_at)}`];
+  if (c.updated_at !== c.created_at) meta.push(`geändert ${stamp(c.updated_at)}`);
+  const body = document.getElementById("dlg-body");
+  body.innerHTML = `<div class="sheet ct-sheet" id="contact-view" data-cid="${c.id}">
+    <div id="ct-top">${contactTop(c)}</div>
+    <section class="sheet-sec">
+      <h3><span class="icon">edit_note</span>Wissen<span class="count" id="ct-count">${c.notes.length || ""}</span>
+        <button type="button" class="link-btn" data-ct-suggest title="Die KI liest die Einträge und schlägt feste Angaben und Tags vor. Übernommen wird nur, was du bestätigst."><span class="icon">auto_awesome</span>Vorschläge</button></h3>
+      <div id="ct-sugg">${contactSugg(c)}</div>
+      <form class="note-add" id="note-form" autocomplete="off">
+        <textarea name="text" rows="1" maxlength="5000" placeholder="Was weißt du Neues über ${esc(ctFirst(c))}?" aria-label="Neuer Eintrag"></textarea>
+        <button class="icon-btn send" type="submit" title="Festhalten (Enter)" aria-label="Festhalten"><span class="icon">send</span></button>
+      </form>
+      <div class="timeline" id="ct-timeline">${contactTimeline(c)}</div>
+    </section>
+    <div class="sheet-foot"><span class="meta" title="${esc(meta.join(" · "))}">${esc(meta.join(" · "))}</span></div>
+  </div>`;
+  showForm(body);
+}
+
+/** Offenes Detailblatt nachziehen, wenn sich der Kontakt ändert – auch von außen, etwa durch Claude. */
+function refreshContactSheet() {
+  const view = document.getElementById("contact-view");
+  if (!view || !document.getElementById("dlg").open) return;
+  const c = contactById(Number(view.dataset.cid));
+  if (!c) return document.getElementById("dlg").close();
+  document.getElementById("ct-top").innerHTML = contactTop(c);
+  document.getElementById("ct-count").textContent = c.notes.length || "";
+  document.getElementById("ct-sugg").innerHTML = contactSugg(c);
+  if (state.noteEdit && c.notes.some((n) => n.id === state.noteEdit)) return; // den Eintrag, an dem gerade geschrieben wird, in Ruhe lassen
+  state.noteEdit = null;
+  document.getElementById("ct-timeline").innerHTML = contactTimeline(c);
+}
+
+async function submitNote(form) {
+  const id = Number(form.closest("[data-cid]").dataset.cid), field = form.text, text = field.value.trim();
+  if (!text || form.dataset.busy) return;
+  form.dataset.busy = "1";
+  try {
+    putContact(await call("POST", `/api/contacts/${id}/notes`, { text }));
+    field.value = "";
+    growCapture(field);
+  } catch (err) {
+    snackbar("Nicht festgehalten: " + err.message);
+  } finally {
+    delete form.dataset.busy;
+    render();
+    field.focus();
+  }
+}
+
+function editNote(noteId) {
+  const view = document.getElementById("contact-view"), c = view && contactById(Number(view.dataset.cid));
+  if (!c) return;
+  state.noteEdit = noteId;
+  document.getElementById("ct-timeline").innerHTML = contactTimeline(c);
+  const field = document.querySelector("#note-edit textarea");
+  if (field) { growCapture(field); field.focus(); field.setSelectionRange(field.value.length, field.value.length); }
+}
+
+async function submitNoteEdit(form) {
+  const noteId = Number(form.dataset.note);
+  const c = contactById(Number(form.closest("[data-cid]").dataset.cid)), n = c?.notes.find((x) => x.id === noteId);
+  const text = form.text.value.trim(), at = new Date(form.noted_at.value);
+  if (!n || !text || Number.isNaN(at.getTime())) return;
+  const fields = {};
+  if (text !== n.text) fields.text = text;
+  if (Math.abs(at - new Date(n.noted_at)) >= 60000) fields.noted_at = at.toISOString();
+  state.noteEdit = null;
+  try {
+    if (Object.keys(fields).length) putContact(await call("PATCH", `/api/contact-notes/${noteId}`, fields));
+  } catch (err) {
+    snackbar("Nicht gespeichert: " + err.message);
+  }
+  render();
+}
+
+async function deleteNote(noteId) {
+  const view = document.getElementById("contact-view"), c = view && contactById(Number(view.dataset.cid));
+  const n = c?.notes.find((x) => x.id === noteId);
+  if (!n) return;
+  try {
+    putContact(await call("DELETE", `/api/contact-notes/${noteId}`));
+    render();
+    snackbar("Eintrag gelöscht", async () => {
+      try { putContact(await call("POST", `/api/contacts/${c.id}/notes`, { text: n.text, noted_at: n.noted_at })); render(); snackbar("Wiederhergestellt"); }
+      catch (err) { snackbar("Nicht wiederhergestellt: " + err.message); }
+    });
+  } catch (err) {
+    snackbar("Nicht gelöscht: " + err.message);
+  }
+}
+
+async function patchContact(id, fields, message, undo) {
+  try {
+    const saved = await call("PATCH", `/api/contacts/${id}`, fields);
+    putContact(saved);
+    render();
+    if (message) snackbar(message, undo ? () => patchContact(id, undo, "Rückgängig gemacht") : null);
+    return saved;
+  } catch (err) {
+    snackbar("Nicht gespeichert: " + err.message);
+  }
+}
+
+function toggleContactFav(id) {
+  const c = contactById(id);
+  if (c) patchContact(id, { favorite: !c.favorite });
+}
+
+// Formular für die festen Angaben: Telefon, E-Mail und weitere Profile wachsen um eine leere Zeile mit
+
+function entRow(kind, e, fresh = false) {
+  const labels = kind === "phones" ? PHONE_LABELS : kind === "emails" ? MAIL_LABELS : null;
+  const picked = fresh ? labels?.[0] : e.label;
+  const label = labels
+    ? `<select data-ent-label aria-label="Art"><option value="">–</option>${[...new Set([...labels, e.label].filter(Boolean))].map((l) => `<option ${l === picked ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`
+    : `<input class="ent-label" data-ent-label value="${esc(e.label)}" placeholder="Netzwerk" aria-label="Netzwerk">`;
+  const [type, hint] = kind === "phones" ? ["tel", "Nummer"] : kind === "emails" ? ["email", "Adresse"] : ["text", "Adresse oder Name"];
+  return `<div class="ent">${label}<input data-ent-value type="${type}" value="${esc(e.value)}" placeholder="${hint}" aria-label="${hint}"></div>`;
+}
+const entsEditor = (kind, list) => `<div class="ents" data-ents="${kind}">${list.map((e) => entRow(kind, e)).join("")}${entRow(kind, { label: "", value: "" }, true)}</div>`;
+document.addEventListener("input", (e) => {
+  const ent = e.target.matches?.("[data-ent-value]") && e.target.closest(".ent");
+  if (ent && e.target.value && !ent.nextElementSibling) ent.insertAdjacentHTML("afterend", entRow(ent.parentElement.dataset.ents, { label: "", value: "" }, true));
+  if (e.target.matches?.("#note-form textarea, #note-edit textarea")) growCapture(e.target);
+});
+// Enter hält fest, Umschalt+Enter macht eine neue Zeile; am Handy bleibt Enter ein Zeilenumbruch
+document.addEventListener("keydown", (e) => {
+  if (!e.target.matches?.("#note-form textarea, #note-edit textarea") || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  if (matchMedia("(pointer: coarse)").matches && !e.metaKey && !e.ctrlKey) return;
+  e.preventDefault();
+  e.target.form.requestSubmit();
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "vcf-file") return;
+  importContacts(e.target.files[0]);
+  e.target.value = "";
+});
+document.getElementById("dlg").addEventListener("close", (e) => {
+  if (e.target.open) return; // schon wieder mit etwas anderem geöffnet
+  state.noteEdit = null; state.ctDup = null; state.ctSugg = null;
+});
+
+function openContactEdit(id) {
+  const c = id ? contactById(id) : null;
+  if (id && !c) return;
+  const v = (k) => esc(c?.[k] || "");
+  const input = (name, hint, extra = "") => `<input name="${name}" value="${v(name)}" placeholder="${hint}" aria-label="${hint}" ${extra}>`;
+  const relations = [...new Set([...state.contacts.map((x) => x.relation).filter(Boolean), ...RELATIONS])];
+  const body = document.getElementById("dlg-body");
+  body.innerHTML = `<form class="sheet ct-sheet ct-form" id="contact-form" data-cid="${c?.id || ""}" autocomplete="off">
+    <div class="sheet-head">
+      <div class="name-pair">${input("first_name", "Vorname", 'maxlength="80"')}${input("last_name", "Nachname", 'maxlength="80"')}</div>
+      <div class="tools"><button type="button" class="icon-btn" data-contact-cancel aria-label="Schließen"><span class="icon">close</span></button></div>
+    </div>
+    <div class="ct-cap">Erreichbar</div>
+    <div class="props">
+      ${propRow("call", "Telefon", entsEditor("phones", c?.phones || []))}
+      ${propRow("mail", "E-Mail", entsEditor("emails", c?.emails || []))}
+      ${propRow("location_on", "Wohnort", input("city", "Stadt", 'maxlength="80"'))}
+      ${propRow("home", "Adresse", `<textarea name="address" rows="2" maxlength="400" placeholder="Straße, PLZ und Ort" aria-label="Adresse">${v("address")}</textarea>`)}
+    </div>
+    <div class="ct-cap">Zur Person</div>
+    <div class="props">
+      ${propRow("person", "Spitzname", input("nickname", "Wie du sie oder ihn nennst", 'maxlength="80"'))}
+      ${propRow("cake", "Geburtstag", `<input name="birthday" value="${esc(bdayField(c?.birthday))}" placeholder="TT.MM.JJJJ – das Jahr darf fehlen" inputmode="decimal" aria-label="Geburtstag">`)}
+      ${propRow("diversity_3", "Beziehung", input("relation", "Freundin, Kollege, Familie …", 'list="relation-list" maxlength="80"'))}
+      ${propRow("handshake", "Kennengelernt", input("how_met", "Wo und wie ihr euch kennengelernt habt", 'maxlength="300"'))}
+      ${propRow("work", "Firma", input("company", "Arbeitgeber oder eigenes Unternehmen", 'maxlength="120"'))}
+      ${propRow("badge", "Position", input("job_title", "Beruf oder Rolle", 'maxlength="120"'))}
+      ${propRow("sell", "Tags", `<input name="tags" value="${esc((c?.tags || []).join(", "))}" placeholder="Tags, mit Komma getrennt" aria-label="Tags">`)}
+    </div>
+    <div class="ct-cap">Profile</div>
+    <div class="props">
+      ${propRow("link", "LinkedIn", input("linkedin", "linkedin.com/in/…", 'maxlength="300"'))}
+      ${propRow("link", "Instagram", input("instagram", "@name", 'maxlength="300"'))}
+      ${propRow("language", "Website", input("website", "beispiel.de", 'maxlength="300"'))}
+      ${propRow("alternate_email", "Weitere", entsEditor("links", c?.links || []))}
+    </div>
+    ${c ? "" : `<textarea class="notes-input first-note" name="note" rows="2" maxlength="5000" placeholder="Was weißt du schon über die Person? (optional)" aria-label="Erster Eintrag"></textarea>`}
+    <datalist id="relation-list">${relations.map((r) => `<option value="${esc(r)}">`).join("")}</datalist>
+    <div class="form-error" id="form-error" hidden></div>
+    <div class="sheet-foot">
+      ${c ? `<button type="button" class="btn danger" data-contact-delete>Löschen</button>` : ""}
+      <span class="grow"></span>
+      <button type="button" class="btn text" data-contact-cancel>Abbrechen</button>
+      <button type="submit" class="btn filled">Speichern</button>
+    </div>
+  </form>`;
+  showForm(body);
+  if (!c) body.querySelector('[name="first_name"]').focus();
+}
+
+function contactFormValues(form) {
+  const f = new FormData(form), values = {};
+  for (const k of CT_TEXT) values[k] = (f.get(k) || "").trim();
+  values.birthday = f.get("birthday").trim();
+  for (const kind of ["phones", "emails", "links"]) {
+    values[kind] = [...form.querySelectorAll(`[data-ents="${kind}"] .ent`)]
+      .map((el) => ({ label: el.querySelector("[data-ent-label]").value.trim(), value: el.querySelector("[data-ent-value]").value.trim() }))
+      .filter((e) => e.value);
+  }
+  values.tags = [...new Set(f.get("tags").split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean))];
+  return values;
+}
+
+async function submitContact(form) {
+  const id = Number(form.dataset.cid) || null, c = id ? contactById(id) : null;
+  const values = contactFormValues(form);
+  const err = document.getElementById("form-error");
+  const fail = (text) => { err.textContent = text; err.hidden = false; err.scrollIntoView({ block: "nearest" }); };
+  if (!(values.first_name || values.last_name || values.nickname || values.company || values.phones.length || values.emails.length)) {
+    return fail("Gib mindestens einen Namen, eine Firma, eine Nummer oder eine E-Mail-Adresse an.");
+  }
+  let body = values, undo = null;
+  if (c) {
+    const current = { ...Object.fromEntries(CT_TEXT.map((k) => [k, c[k] || ""])), birthday: bdayField(c.birthday), phones: c.phones, emails: c.emails, links: c.links, tags: c.tags };
+    body = Object.fromEntries(Object.entries(values).filter(([k, val]) => JSON.stringify(val) !== JSON.stringify(current[k])));
+    if (!Object.keys(body).length) return openContact(id);
+    undo = Object.fromEntries(Object.keys(body).map((k) => [k, current[k]]));
+  } else {
+    const note = form.note.value.trim();
+    if (note) body.note = note;
+  }
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    const saved = await call(c ? "PATCH" : "POST", c ? `/api/contacts/${id}` : "/api/contacts", body);
+    putContact(saved);
+    render();
+    openContact(saved.id);
+    snackbar(c ? "Gespeichert" : "Kontakt angelegt", undo ? () => patchContact(id, undo, "Rückgängig gemacht") : null);
+  } catch (e) {
+    button.disabled = false;
+    fail(e.message);
+  }
+}
+
+async function deleteContact(btn) {
+  const id = Number(btn.closest("form").dataset.cid);
+  document.getElementById("dlg").close();
+  deleteContacts([id]);
+}
+
+const ctJson = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+/** Die Kontakte als vCard-Text: der eigene Export, der beim Einlesen alles genau so zurückbringt. */
+async function contactsVcf(ids) {
+  const res = await ctJson("/api/contacts/export", { ids });
+  if (res.status === 401) { location.href = "/login"; throw new Error("Nicht angemeldet"); }
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Fehler ${res.status}`);
+  return res.text();
+}
+
+/** Löscht Kontakte samt Einträgen. Vorher wandert eine Sicherung in den Speicher: „Rückgängig“ liest sie wieder ein. */
+async function deleteContacts(ids) {
+  if (!ids.length) return;
+  let backup;
+  try {
+    backup = await contactsVcf(ids);
+    await call("POST", "/api/contacts/delete", { ids });
+  } catch (err) {
+    return snackbar("Nicht gelöscht: " + err.message);
+  }
+  const gone = new Set(ids);
+  state.contacts = state.contacts.filter((c) => !gone.has(c.id));
+  state.ctSel.clear();
+  state.ctSelMode = false;
+  render();
+  snackbar(`${plural(ids.length, "Kontakt", "Kontakte")} gelöscht`, () => restoreContacts(backup), "Rückgängig", 15000);
+}
+
+/** Bringt Gelöschtes oder Zusammengeführtes zurück: jede Karte der Sicherung wird wieder ein eigener Kontakt. */
+async function restoreContacts(vcf, dropFirst = []) {
+  try {
+    if (dropFirst.length) await call("POST", "/api/contacts/delete", { ids: dropFirst });
+    const res = await fetch("/api/contacts/import?exact=1", { method: "POST", headers: { "Content-Type": "text/vcard" }, body: vcf });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Fehler ${res.status}`);
+    snackbar("Wiederhergestellt");
+  } catch (err) {
+    snackbar("Nicht wiederhergestellt: " + err.message);
+  }
+  state.etag = null;
+  await load();
+}
+
+/** vCard-Datei einlesen. Fotos bleiben im Browser: Sie machen die Datei groß und werden nicht gebraucht. */
+async function importContacts(file) {
+  if (!file) return;
+  snackbar("Adressbuch wird eingelesen …");
+  state.pending++;
+  try {
+    const text = (await file.text()).replace(/^(?:[\w-]+\.)?PHOTO[;:].*(?:\r?\n[ \t].*)*\r?\n?/gim, "");
+    const res = await fetch("/api/contacts/import", { method: "POST", headers: { "Content-Type": "text/vcard" }, body: text });
+    if (res.status === 401) { location.href = "/login"; return; }
+    if (res.status === 413) throw new Error("Die Datei ist zu groß");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`);
+    const parts = [data.created.length && `${data.created.length} neu`, data.updated.length && `${data.updated.length} ergänzt`, data.unchanged && `${data.unchanged} unverändert`,
+      data.apart && `${data.apart} mit gleichem Namen wie ein anderer getrennt angelegt`].filter(Boolean);
+    snackbar(`Importiert: ${parts.join(", ") || "nichts Neues"}`, data.created.length ? () => undoImport(data.created) : null, "Neue entfernen");
+  } catch (err) {
+    snackbar("Import fehlgeschlagen: " + err.message);
+  } finally {
+    state.pending--;
+    state.etag = null;
+    await load();
+  }
+}
+
+/** Kontakte als vCard-Datei laden: die Ausgewählten, sonst die gezeigten – ohne Filter also alle. */
+async function exportContacts(ids) {
+  const list = ids || contactList().map((c) => c.id);
+  if (!list.length) return;
+  const save = (href) => {
+    const a = Object.assign(document.createElement("a"), { href, download: `kontakte-${state.today}.vcf` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+  try {
+    if (list.length === state.contacts.length) save("/api/contacts/export");
+    else {
+      const url = URL.createObjectURL(new Blob([await contactsVcf(list)], { type: "text/vcard" }));
+      save(url);
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+    snackbar(`${plural(list.length, "Kontakt", "Kontakte")} als vCard exportiert`);
+  } catch (err) {
+    snackbar("Export fehlgeschlagen: " + err.message);
+  }
+}
+
+// Auswahl: der Avatar ist der Haken. Solange ausgewählt wird, wählt ein Tipp auf die Zeile aus, statt sie zu öffnen.
+function toggleCtSel(id) {
+  state.ctSel.has(id) ? state.ctSel.delete(id) : state.ctSel.add(id);
+  render();
+}
+function endCtSel() {
+  state.ctSel.clear();
+  state.ctSelMode = false;
+  render();
+}
+
+// --- Dubletten: wer ist dieselbe Person? -------------------------------------
+// Der Server schlägt Gruppen vor (gleiche Nummer, Adresse, gleicher oder ähnlicher Name); die KI findet auf Wunsch
+// Kurzformen und Zusätze. Zusammengeführt wird nur, was hier bestätigt wird.
+
+/** Wer in einer Gruppe zusammengehört (ins, darunter keep) und wer ein eigener Kontakt bleibt (outs). Vorbelegt:
+ *  alle zusammen – außer denen, die schon einmal als verschieden von dem markiert wurden, der bleibt. */
+function dupParts(g) {
+  const alive = g.ids.filter(contactById);
+  g.out ??= new Set((g.apart || []).filter((pair) => pair.includes(g.keep)).map((pair) => pair.find((id) => id !== g.keep)));
+  const ins = alive.filter((id) => !g.out.has(id));
+  return { ins, outs: alive.filter((id) => g.out.has(id)), keep: ins.includes(g.pick ?? g.keep) ? g.pick ?? g.keep : ins[0] };
+}
+
+function dupRow(c, i, parts) {
+  const reach = [...c.phones.map((p) => p.value), ...c.emails.map((e) => e.value)].join(" · ");
+  const about = [c.relation, [c.job_title, c.company === c.name ? "" : c.company].filter(Boolean).join(", "), c.city].filter(Boolean).join(" · ");
+  const facts = [c.notes.length ? plural(c.notes.length, "Eintrag", "Einträge") : "", c.birthday ? "Geburtstag" : "", c.tags.map((t) => "#" + t).join(" "), CT_SOURCES[c.source]].filter(Boolean).join(" · ");
+  const out = !parts.ins.includes(c.id);
+  return `<div class="dup-row ${out ? "out" : ""}"><input type="checkbox" data-dup-in="${i}" value="${c.id}" ${out ? "" : "checked"} title="Gehört zu dieser Person" aria-label="${esc(c.name)} gehört zu dieser Person">
+    <label class="dup-pick">${out ? "" : `<input type="radio" name="dup-${i}" data-dup-keep="${i}" value="${c.id}" ${c.id === parts.keep ? "checked" : ""}>`}
+    ${avatar(c)}<span class="ct-main"><span class="ct-name"><span class="tx"><b>${esc(c.name)}</b></span>${c.favorite ? `<span class="icon fill star">star</span>` : ""}${out ? `<span class="tag own">eigener Kontakt</span>` : `<span class="tag keep">bleibt</span>`}</span>
+      ${reach ? `<span class="ct-sub">${esc(reach)}</span>` : ""}${about ? `<span class="ct-sub">${esc(about)}</span>` : ""}<span class="ct-sub dim">${esc(facts)}</span></span></label></div>`;
+}
+
+function dupGroup(g, i, members) {
+  const parts = dupParts(g), split = parts.outs.length > 0;
+  return `<section class="dup">
+      <div class="dup-head">${g.reasons.map((r) => `<span class="tag ${r.startsWith("KI:") ? "ai" : ""}">${r.startsWith("KI:") ? `<span class="icon">auto_awesome</span>` : ""}${esc(r.replace(/^KI: /, ""))}</span>`).join("")}
+        ${g.sure ? `<span class="tag bday">eindeutig</span>` : ""}</div>
+      ${members.map((c) => dupRow(c, i, parts)).join("")}
+      <div class="dup-foot"><span class="grow dup-note">${split ? `${parts.outs.length === 1 ? "Einer bleibt ein eigener Kontakt" : `${parts.outs.length} bleiben eigene Kontakte`}` : ""}</span>
+        ${state.ctDup.manual ? "" : `<button type="button" class="btn text" data-dup-distinct="${i}">${split && parts.ins.length < 2 ? "Getrennt lassen" : "Alle verschieden"}</button>`}
+        <button type="button" class="btn filled" data-dup-merge="${i}" ${parts.ins.length < 2 ? "disabled" : ""}>${split && parts.ins.length > 1 ? `${parts.ins.length} zusammenführen` : "Zusammenführen"}</button></div></section>`;
+}
+
+function dupBody() {
+  const D = state.ctDup;
+  const groups = D.groups.map((g, i) => [g, i, g.ids.map(contactById).filter(Boolean)]).filter(([, , members]) => members.length > 1);
+  const sure = groups.filter(([g]) => dupSure(g));
+  const list = groups.map(([g, i, members]) => dupGroup(g, i, members)).join("");
+  const empty = D.loading ? `<div class="mat-empty"><span class="spinner"></span> Suche läuft …</div>`
+    : `<div class="empty"><span class="icon">task_alt</span><h3>Keine Dubletten</h3><p>${D.aiDone ? "Auch die KI hat nichts gefunden." : "Nach Nummer, E-Mail-Adresse und Namen ist niemand doppelt."}</p></div>`;
+  const ai = D.manual || D.aiDone ? "" : D.ai
+    ? `<button type="button" class="btn text" data-dup-ai ${D.aiBusy ? "disabled" : ""} title="Findet Kurzformen, Abkürzungen und Zusätze wie „neu“. Die KI bekommt dafür nur Namen, Firma und Ort – keine Nummern, keine Einträge.">
+        ${D.aiBusy ? `<span class="spinner"></span>KI sucht …` : `<span class="icon">auto_awesome</span>Mit KI weitersuchen`}</button>`
+    : `<button type="button" class="btn text" data-settings="agent" title="Mit einem Sprachmodell findet die Suche auch Kurzformen und Abkürzungen"><span class="icon">auto_awesome</span>KI einrichten</button>`;
+  return `<div class="sheet-head"><div class="ct-id"><h3>${D.manual ? "Zusammenführen" : "Dubletten"}</h3>
+      <div class="sub">${D.manual ? "Wer bleibt? Die anderen gehen darin auf: Leeres wird gefüllt, Nummern, Tags und Einträge kommen dazu."
+        : groups.length ? `${plural(groups.length, "Gruppe", "Gruppen")} – tipp an, wer bleibt; die anderen gehen darin auf. Haken weg: anderer Mensch, bleibt ein eigener Kontakt.` : ""}</div></div>
+      <div class="tools"><button type="button" class="icon-btn" data-close aria-label="Schließen"><span class="icon">close</span></button></div></div>
+    ${list || empty}
+    <div class="sheet-foot">${ai}<span class="grow"></span>
+      ${sure.length > 1 ? `<button type="button" class="btn outlined" data-dup-all title="Führt alle Gruppen zusammen, bei denen die Nummern übereinstimmen und der Name gleich ist oder mit Vor- und Nachname im längeren steckt">${sure.length} eindeutige zusammenführen</button>` : ""}</div>`;
+}
+
+/** „Eindeutig“ gilt nur für die ganze Gruppe: Wer jemanden herausnimmt, führt sie selbst zusammen. */
+const dupSure = (g) => g.sure && !dupParts(g).outs.length;
+
+function drawDups() {
+  const view = document.getElementById("dup-view");
+  if (view && state.ctDup) view.innerHTML = dupBody();
+}
+
+async function openDuplicates(manualIds) {
+  const body = document.getElementById("dlg-body");
+  const manual = Boolean(manualIds);
+  state.ctDup = { groups: [], loading: !manual, ai: false, aiBusy: false, aiDone: false, manual };
+  if (manual) {
+    const members = manualIds.map(contactById).filter(Boolean);
+    const weight = (c) => c.notes.length * 2 + c.phones.length + c.emails.length + c.tags.length + CT_TEXT.filter((k) => c[k]).length;
+    state.ctDup.groups = [{ ids: manualIds, reasons: ["Deine Auswahl"], sure: false, keep: members.sort((a, b) => weight(b) - weight(a) || a.id - b.id)[0].id }];
+  }
+  body.innerHTML = `<div class="sheet ct-sheet dup-sheet" id="dup-view">${dupBody()}</div>`;
+  showForm(body);
+  if (manual) return;
+  try {
+    const res = await fetch("/api/contacts/duplicates");
+    if (!res.ok) throw new Error(`Fehler ${res.status}`);
+    const data = await res.json();
+    if (state.ctDup) Object.assign(state.ctDup, { groups: data.groups, ai: data.ai, loading: false });
+  } catch (err) {
+    if (state.ctDup) state.ctDup.loading = false;
+    snackbar("Suche fehlgeschlagen: " + err.message);
+  }
+  drawDups();
+}
+
+async function dupAi() {
+  const D = state.ctDup;
+  if (!D || D.aiBusy) return;
+  D.aiBusy = true;
+  drawDups();
+  try {
+    const data = await call("POST", "/api/contacts/duplicates/ai", {});
+    if (state.ctDup === D) { D.groups = [...D.groups, ...data.groups]; D.aiDone = true; }
+    snackbar(data.groups.length ? `Die KI hat ${plural(data.groups.length, "weitere Gruppe", "weitere Gruppen")} gefunden` : "Die KI hat nichts Weiteres gefunden");
+  } catch (err) {
+    snackbar("KI-Suche fehlgeschlagen: " + err.message);
+  }
+  D.aiBusy = false;
+  drawDups();
+}
+
+/** Führt Gruppen zusammen ([[bleibt, [andere], [eigene Kontakte]], …]); „Rückgängig“ stellt alle Beteiligten wieder her. */
+async function mergeGroups(pairs) {
+  const involved = pairs.flatMap(([keep, others]) => [keep, ...others]);
+  let backup, done = 0;
+  const kept = [];
+  try {
+    backup = await contactsVcf(involved);
+    for (const [keep, ids, apart = []] of pairs) {
+      putContact(await call("POST", "/api/contacts/merge", { keep, ids, apart }));
+      const gone = new Set(ids);
+      state.contacts = state.contacts.filter((c) => !gone.has(c.id));
+      kept.push(keep);
+      done += ids.length + 1;
+    }
+  } catch (err) {
+    snackbar("Nicht zusammengeführt: " + err.message);
+  }
+  render();
+  if (kept.length) snackbar(`${done} Kontakte zu ${kept.length === 1 ? "einem" : kept.length} zusammengeführt`, () => restoreContacts(backup, kept), "Rückgängig", 15000);
+  return kept.length > 0;
+}
+
+/** Die Gruppen neu vom Server holen: Nach einem Teil-Zusammenführen kann der Rest eine eigene Gruppe sein.
+ *  Was in anderen Gruppen schon angehakt ist, und die Funde der KI, bleiben stehen. */
+async function refreshDups() {
+  const D = state.ctDup;
+  try {
+    const res = await fetch("/api/contacts/duplicates");
+    if (!res.ok) throw new Error(`Fehler ${res.status}`);
+    const fresh = (await res.json()).groups;
+    if (state.ctDup !== D) return;
+    const old = new Map(D.groups.map((g) => [g.ids.join(), g]));
+    const ai = D.groups.filter((g) => g.reasons[0]?.startsWith("KI:") && g.ids.filter(contactById).length > 1);
+    D.groups = [...fresh.map((g) => ({ ...g, out: old.get(g.ids.join())?.out, pick: old.get(g.ids.join())?.pick })), ...ai];
+  } catch (err) {
+    snackbar("Suche fehlgeschlagen: " + err.message);
+  }
+  drawDups();
+}
+
+async function dupMerge(i) {
+  const D = state.ctDup, g = D.groups[i], { ins, outs, keep } = dupParts(g);
+  if (ins.length < 2 || !await mergeGroups([[keep, ins.filter((id) => id !== keep), outs]])) return;
+  if (D.manual) { endCtSel(); return openContact(keep); }
+  D.groups[i] = { ...g, ids: [] };
+  outs.length ? await refreshDups() : drawDups();
+}
+
+async function dupMergeAll() {
+  const D = state.ctDup;
+  const pairs = D.groups.filter((g) => dupSure(g) && g.ids.filter(contactById).length > 1)
+    .map((g) => { const { ins, keep } = dupParts(g); return [keep, ins.filter((id) => id !== keep)]; });
+  if (!pairs.length) return;
+  await mergeGroups(pairs);
+  const gone = new Set(pairs.flatMap(([, others]) => others));
+  D.groups = D.groups.map((g) => ({ ...g, ids: g.ids.filter((id) => !gone.has(id)) }));
+  drawDups();
+}
+
+async function dupDistinct(i) {
+  const D = state.ctDup, g = D.groups[i];
+  try {
+    await call("POST", "/api/contacts/distinct", { ids: g.ids.filter(contactById) });
+    D.groups[i] = { ...g, ids: [] };
+    drawDups();
+  } catch (err) {
+    snackbar("Nicht gemerkt: " + err.message);
+  }
+}
+
+// Haken: gehört zur Person oder bleibt ein eigener Kontakt. Antippen der Zeile: der bleibt.
+document.addEventListener("change", (e) => {
+  const D = state.ctDup, id = Number(e.target.value);
+  if (!D) return;
+  if (e.target.dataset.dupIn !== undefined) {
+    const g = D.groups[Number(e.target.dataset.dupIn)];
+    dupParts(g);
+    e.target.checked ? g.out.delete(id) : g.out.add(id);
+    drawDups();
+  } else if (e.target.dataset.dupKeep !== undefined) {
+    D.groups[Number(e.target.dataset.dupKeep)].pick = id;
+    drawDups();
+  }
+});
+
+// --- Vorschläge der KI zu einem Kontakt: was steht in den Einträgen, aber noch nicht in den festen Angaben? ---
+const SUGG_FIELDS = { nickname: ["person", "Spitzname"], company: ["work", "Firma"], job_title: ["badge", "Position"], relation: ["diversity_3", "Beziehung"],
+  how_met: ["handshake", "Kennengelernt"], city: ["location_on", "Wohnort"], birthday: ["cake", "Geburtstag"] };
+
+function contactSugg(c) {
+  const S = state.ctSugg;
+  if (!S || S.id !== c.id) return "";
+  if (S.busy) return `<div class="sugg"><div class="sugg-h"><span class="spinner"></span>Die KI liest die Einträge …</div></div>`;
+  const show = (field, v) => (field === "birthday" ? bdayText(bday(v)) : v);
+  const fields = S.fields.map((f, i) => `<div class="sugg-row"><span class="icon">${SUGG_FIELDS[f.field][0]}</span>
+      <div class="tx">${SUGG_FIELDS[f.field][1]}: <b>${esc(show(f.field, f.value))}</b>${f.old ? `<s>${esc(show(f.field, f.old))}</s>` : ""}${f.why ? `<small>„${esc(f.why)}“</small>` : ""}</div>
+      <button type="button" class="btn text" data-sugg-take="${i}">Übernehmen</button>
+      <button type="button" class="icon-btn" data-sugg-skip="${i}" title="Verwerfen" aria-label="Verwerfen"><span class="icon">close</span></button></div>`).join("");
+  const tags = S.tags.length ? `<div class="sugg-row"><span class="icon">sell</span><div class="tx sugg-tags">${S.tags.map((t, i) =>
+    `<button type="button" class="chip" data-sugg-tag="${i}" title="Tag übernehmen"><span class="icon">add</span>#${esc(t)}</button>`).join("")}</div></div>` : "";
+  return `<div class="sugg"><div class="sugg-h"><span class="icon">auto_awesome</span>${fields || tags ? "Vorschläge aus deinen Einträgen" : "Nichts Neues: Die Angaben passen zu den Einträgen."}
+      <span class="grow"></span><button type="button" class="icon-btn" data-sugg-close title="Schließen" aria-label="Schließen"><span class="icon">close</span></button></div>${fields}${tags}</div>`;
+}
+
+async function suggestContact() {
+  const id = Number(document.getElementById("contact-view")?.dataset.cid), c = contactById(id);
+  if (!c || state.ctSugg?.busy) return;
+  if (!dropSorting().ready) return openSettings("agent");
+  if (!c.notes.length) return snackbar("Halte erst etwas über die Person fest – daraus liest die KI.");
+  const S = state.ctSugg = { id, busy: true, fields: [], tags: [] };
+  refreshContactSheet();
+  try {
+    Object.assign(S, await call("POST", `/api/contacts/${id}/suggest`, {}), { busy: false });
+  } catch (err) {
+    if (state.ctSugg === S) state.ctSugg = null;
+    snackbar("Keine Vorschläge: " + err.message);
+  }
+  refreshContactSheet();
+}
+
+async function takeSuggestion(kind, i) {
+  const S = state.ctSugg, c = S && contactById(S.id);
+  if (!c) return;
+  if (kind === "tag") {
+    const [tag] = S.tags.splice(i, 1);
+    await patchContact(c.id, { tags: [...c.tags, tag] });
+  } else {
+    const [f] = S.fields.splice(i, 1);
+    await patchContact(c.id, { [f.field]: f.value }, `${SUGG_FIELDS[f.field][1]} übernommen`, { [f.field]: f.field === "birthday" ? bdayField(f.old) : f.old || "" });
+  }
+  refreshContactSheet();
+}
+
+async function undoImport(ids) {
+  try {
+    await call("POST", "/api/contacts/delete", { ids });
+    const gone = new Set(ids);
+    state.contacts = state.contacts.filter((c) => !gone.has(c.id));
+    render();
+    snackbar(`${plural(ids.length, "Kontakt", "Kontakte")} wieder entfernt`);
+  } catch (err) {
+    snackbar("Nicht entfernt: " + err.message);
+  }
+}
+
 // --- Einstellungen ------------------------------------------------------------
 
 async function openSettings(focus) {
@@ -4374,6 +5463,7 @@ document.addEventListener("touchend", () => { if (drag.active) finishDrag(); });
   document.addEventListener("contextmenu", (e) => { if (e.target.closest?.(".drop.dt") && matchMedia("(hover: none)").matches) e.preventDefault(); });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && state.view === "drops" && state.dropSel.size && !document.querySelector("dialog[open]")) { state.dropSel.clear(); render(); }
+    if (e.key === "Escape" && state.view === "contacts" && ctSelecting() && !document.querySelector("dialog[open]")) return endCtSel();
   });
 }
 
@@ -4412,6 +5502,7 @@ async function load() {
     state.projects = data.projects || [];
     state.sessions = data.sessions;
     state.drops = data.drops;
+    state.contacts = data.contacts || [];
     state.settings = data.settings;
     state.today = data.today;
     state.clockOffset = Date.parse(data.now) - Date.now();
@@ -4457,6 +5548,7 @@ const ORDER = {
   quests: (a, b) => (a.status === "completed") - (b.status === "completed") || a.id - b.id,
   sessions: (a, b) => sessStart(a) - sessStart(b),
   drops: (a, b) => a.id - b.id,
+  contacts: (a, b) => a.id - b.id,
 };
 
 function applyChanges(data) {
@@ -4615,12 +5707,78 @@ document.addEventListener("click", (e) => {
     [data-clear-plan], [data-guide], [data-guide-go], [data-guide-close], [data-compose], [data-settings], [data-example],
     [data-manual], [data-agent-undo], [data-compose-again], [data-load-models], [data-clear-key], [data-open-notify],
     [data-tfa], [data-logout-all], [data-copy-codes], [data-proj-open], [data-drop-sel], [data-sel-proj], [data-sel-link], [data-sel-clear],
-    [data-drop-proj], [data-drop-link], [data-task-link], [data-unlink], [data-form-proj], #run-pill`);
+    [data-drop-proj], [data-drop-link], [data-task-link], [data-unlink], [data-form-proj], #run-pill,
+    [data-contact], [data-contact-fav], [data-contact-edit], [data-contact-cancel], [data-contact-delete], [data-ct-sort], [data-ct-fav],
+    [data-ct-tag], [data-ct-clear], [data-ct-export], [data-note-edit], [data-note-cancel], [data-note-delete],
+    [data-ct-open], [data-ct-f], [data-ct-x], [data-ct-pick], [data-ct-selmode], [data-ct-selall], [data-ct-selclear], [data-ct-selmerge],
+    [data-ct-selexport], [data-ct-seldelete], [data-ct-wipe], [data-ct-dups], [data-dup-merge], [data-dup-distinct], [data-dup-ai], [data-dup-all],
+    [data-ct-suggest], [data-sugg-take], [data-sugg-skip], [data-sugg-tag], [data-sugg-close]`);
   if (!el) {
     if (e.target.id === "dlg") e.target.close();
     return;
   }
   if (el.dataset.unattach) { state.dropFiles.splice(Number(el.dataset.unattach), 1); return render(); }
+  if (el.dataset.ctSort) { state.ctSort = el.dataset.ctSort; store.set("ctSort", state.ctSort); window.scrollTo(0, 0); return render(); }
+  if (el.dataset.ctOpen !== undefined) { state.ctOpen = !state.ctOpen; return render(); }
+  if (el.dataset.ctF) { // Filter im Optionen-Bereich an- und abwählen
+    const [group, value] = [el.dataset.ctF.slice(0, el.dataset.ctF.indexOf(":")), el.dataset.ctF.slice(el.dataset.ctF.indexOf(":") + 1)];
+    const set = state.ctF[group];
+    set.has(value) ? set.delete(value) : set.add(value);
+    return render();
+  }
+  if (el.dataset.ctX) {
+    const [group, value] = [el.dataset.ctX.slice(0, el.dataset.ctX.indexOf(":")), el.dataset.ctX.slice(el.dataset.ctX.indexOf(":") + 1)];
+    value === "*" ? state.ctF[group].clear() : state.ctF[group].delete(value);
+    return render();
+  }
+  if (el.dataset.ctTag !== undefined) { // Tag an einer Zeile oder im Detailblatt: danach filtern
+    const tags = state.ctF.tags, tag = el.dataset.ctTag;
+    tags.has(tag) ? tags.delete(tag) : tags.add(tag);
+    if (document.getElementById("dlg").open) document.getElementById("dlg").close();
+    return render();
+  }
+  if (el.dataset.ctExport !== undefined) return exportContacts();
+  if (el.dataset.ctClear !== undefined) { ctClearFilters(); return render(); }
+  if (el.dataset.ctPick) return toggleCtSel(Number(el.dataset.ctPick));
+  if (el.dataset.ctSelmode !== undefined) { if (ctSelecting()) return endCtSel(); state.ctSelMode = true; return render(); }
+  if (el.dataset.ctSelclear !== undefined) return endCtSel();
+  if (el.dataset.ctSelall !== undefined) {
+    const shown = contactList().map((c) => c.id);
+    shown.every((id) => state.ctSel.has(id)) ? shown.forEach((id) => state.ctSel.delete(id)) : shown.forEach((id) => state.ctSel.add(id));
+    state.ctSelMode = true;
+    return render();
+  }
+  if (el.dataset.ctSelmerge !== undefined) return openDuplicates([...state.ctSel]);
+  if (el.dataset.ctSelexport !== undefined) return exportContacts([...state.ctSel]);
+  if (el.dataset.ctSeldelete !== undefined) return armed(el, `${state.ctSel.size} löschen?`) && deleteContacts([...state.ctSel]);
+  if (el.dataset.ctWipe !== undefined) {
+    const ids = contactList().map((c) => c.id);
+    return armed(el, ids.length === state.contacts.length ? `Wirklich alle ${ids.length} löschen?` : `${ids.length} wirklich löschen?`) && deleteContacts(ids);
+  }
+  if (el.dataset.ctDups !== undefined) return openDuplicates();
+  if (el.dataset.dupMerge) return dupMerge(Number(el.dataset.dupMerge));
+  if (el.dataset.dupDistinct) return dupDistinct(Number(el.dataset.dupDistinct));
+  if (el.dataset.dupAi !== undefined) return dupAi();
+  if (el.dataset.dupAll !== undefined) return armed(el, "Wirklich alle zusammenführen?") && dupMergeAll();
+  if (el.dataset.ctSuggest !== undefined) return suggestContact();
+  if (el.dataset.suggTake) return takeSuggestion("field", Number(el.dataset.suggTake));
+  if (el.dataset.suggTag) return takeSuggestion("tag", Number(el.dataset.suggTag));
+  if (el.dataset.suggSkip) { state.ctSugg?.fields.splice(Number(el.dataset.suggSkip), 1); return refreshContactSheet(); }
+  if (el.dataset.suggClose !== undefined) { state.ctSugg = null; return refreshContactSheet(); }
+  if (el.dataset.contactFav) return toggleContactFav(Number(el.dataset.contactFav));
+  if (el.dataset.contactEdit !== undefined) return openContactEdit(Number(el.dataset.contactEdit) || null);
+  if (el.dataset.contactCancel !== undefined) {
+    const id = Number(el.closest("form").dataset.cid);
+    return id ? openContact(id) : document.getElementById("dlg").close();
+  }
+  if (el.dataset.contactDelete !== undefined) return armed(el, "Wirklich löschen?") && deleteContact(el);
+  if (el.dataset.noteEdit) return editNote(Number(el.dataset.noteEdit));
+  if (el.dataset.noteCancel !== undefined) return editNote(null);
+  if (el.dataset.noteDelete) return armed(el, "Löschen?") && deleteNote(Number(el.dataset.noteDelete));
+  if (el.dataset.contact) { // solange ausgewählt wird, wählt ein Tipp auf die Zeile aus
+    if (ctSelecting() && el.classList.contains("ct-row")) return toggleCtSel(Number(el.dataset.contact));
+    return openContact(Number(el.dataset.contact));
+  }
   if (el.dataset.fileDelete) return armed(el, "Weg?") && deleteAttachment(el);
   if (el.dataset.dropFilter !== undefined) { // Kategorie an einer Kachel oder ein KI-Vorschlag
     const v = el.dataset.dropFilter, F = state.dropF;
@@ -4686,7 +5844,7 @@ document.addEventListener("click", (e) => {
   if (el.dataset.copyCodes) {
     return navigator.clipboard?.writeText(el.dataset.copyCodes).then(() => snackbar("Codes kopiert"), () => snackbar("Kopieren nicht möglich"));
   }
-  if (el.dataset.compose !== undefined) return openComposer();
+  if (el.dataset.compose !== undefined) return state.view === "contacts" ? openContactEdit(null) : openComposer();
   if (el.dataset.settings !== undefined) return openSettings(el.dataset.settings);
   if (el.dataset.example) { const f = el.closest("form"); f.text.value = el.dataset.example; return f.text.focus(); }
   if (el.dataset.manual !== undefined) return submitCompose(el.closest("form"), false);
@@ -4764,6 +5922,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("submit", (e) => {
   const handlers = {
     edit: submitEdit, "quest-form": submitQuest, "session-form": submitSession,
+    "contact-form": submitContact, "note-form": submitNote, "note-edit": submitNoteEdit,
     "pp-edit": submitProjectEdit, "drop-form": submitDrop, "drop-hints": saveDropHints, "drop-edit": (form) => submitDropEdit(form), "cat-add": (form) => {
       categoryAction("add", form.name.value, null, "Kategorie hinzugefügt");
       form.name.value = "";
@@ -4807,9 +5966,11 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "n" && !typing && !e.metaKey && !e.ctrlKey && !document.querySelector("dialog[open]")) {
     e.preventDefault();
+    if (state.view === "contacts") return openContactEdit(null);
     return state.view === "drops" && !state.dropArchive ? document.getElementById("drop-text")?.focus() : openComposer();
   }
   if (e.key === "Enter" && !typing && document.activeElement.matches?.("[data-drop]")) return openDrop(Number(document.activeElement.dataset.drop));
+  if (e.key === "Enter" && !typing && document.activeElement.matches?.("[data-contact]")) return openContact(Number(document.activeElement.dataset.contact));
   if (e.key === "Enter" && !typing && document.activeElement.matches?.("[data-focus-pick]")) return pickFocus(Number(document.activeElement.dataset.focusPick));
   if (e.key === "Enter" && !typing && document.activeElement.matches?.("[data-id]")) openTask(Number(document.activeElement.dataset.id));
 });

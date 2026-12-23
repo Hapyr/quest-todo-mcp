@@ -3,11 +3,13 @@
 Neue Aufgaben entstehen ausschließlich über die MCP-Tools; die Website zeigt sie an und erlaubt
 Bearbeiten, Statuswechsel und Löschen. Dazu kommen Quests (übergeordnete Ziele), die Tagesplanung
 ohne feste Uhrzeiten, ein Fokus-Timer, der die Arbeitszeit je Aufgabe erfasst, und die Ablage für
-Notizen an mich, die die KI in Kategorien einsortiert.
+Notizen an mich, die die KI in Kategorien einsortiert, und Kontakte: feste Angaben und fortlaufendes Wissen
+über Menschen, die ich kenne.
 """
 
 import asyncio
 import base64
+import collections
 import contextlib
 import functools
 import gzip
@@ -15,6 +17,7 @@ import hashlib
 import hmac
 import html
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -48,8 +51,8 @@ from starlette.responses import (
     StreamingResponse,
 )
 
-from . import drops, links
-from .agent import SKILL_NAME, Agent, AgentError, skill_zip
+from . import contacts, drops, links
+from .agent import CONTACT_FIELDS, SKILL_NAME, Agent, AgentError, skill_zip
 from .auth import KeyAuth
 from .db import (
     OPEN_STATUSES,
@@ -117,7 +120,20 @@ Aufgaben zusätzlich in der Weboberfläche bearbeiten. Lies deshalb vor Änderun
   `get_task` zeigt die Drops einer Aufgabe, `list_drops(task_id=…)` ebenso.
 - Ablage: Was sich der Nutzer nur merken will („merk dir“, „leg ab“, ein Link, eine Idee, ein Buchtipp,
   ein Zitat), kommt per `add_drop` in die Ablage – wörtlich, ohne Umformulieren. Die App sortiert es
-  selbst in Kategorien ein. Was zu erledigen ist, bleibt eine Aufgabe (`add_task`). Suchen mit `list_drops`."""
+  selbst in Kategorien ein. Was zu erledigen ist, bleibt eine Aufgabe (`add_task`). Suchen mit `list_drops`.
+- Kontakte: Wissen über Menschen, die der Nutzer kennt. Feste Angaben (Name, Telefon, E-Mail, Geburtstag,
+  Wohnort, Firma, Beziehung, Profile) stehen am Kontakt (`add_contact`/`update_contact`). Alles andere, was er
+  über jemanden erzählt („Lisa zieht im März nach Hamburg“, „Tom verträgt keine Nüsse“), kommt per
+  `add_contact_note` als Eintrag mit Datum und Uhrzeit dazu: ein Eintrag je Information, in seinen Worten,
+  nichts dazuerfinden. Zuerst die Person mit `list_contacts(search=…)` suchen; bei mehreren Treffern
+  nachfragen, ohne Treffer den Kontakt anlegen. Ändert sich eine feste Angabe (neue Nummer, neuer Job,
+  Umzug), das Feld am Kontakt aktualisieren und nicht nur einen Eintrag schreiben.
+  „Was weiß ich über …?“ → `get_contact`. „Wer hat bald Geburtstag?“ → `list_birthdays`.
+  Gleicher Name heißt nicht derselbe Mensch: Sagt der Nutzer, zwei seien verschieden, `keep_contacts_apart`;
+  gehört nur ein Teil einer Gruppe zusammen, den zusammenführen und den Rest als `different_ids` mitgeben.
+  Doppelte Kontakte: `find_duplicate_contacts` schlägt Gruppen vor, `merge_contacts` führt eine zusammen
+  (Einträge, Nummern und Tags wandern zum Kontakt, der bleibt). Nur zusammenführen, was der Nutzer bestätigt
+  hat; Gruppen ohne `sure` erst zeigen und fragen."""
 
 mcp = MCPServer(
     name="todo",
@@ -764,6 +780,382 @@ def delete_drops(drop_ids: list[int]) -> dict:
     return {"deleted": drop_ids}
 
 
+# --- Kontakte -------------------------------------------------------------
+
+Entries = list[dict[str, str]]
+
+
+def require_contact(contact_id: int) -> dict:
+    contact = store.get_contact(contact_id)
+    if contact is None:
+        raise ToolError(f"Kontakt {contact_id} existiert nicht")
+    return contact
+
+
+def require_contact_note(note_id: int) -> dict:
+    note = store.get_contact_note(note_id)
+    if note is None:
+        raise ToolError(f"Eintrag {note_id} existiert nicht")
+    return note
+
+
+def contact_fields(given: dict) -> dict:
+    """Angaben prüfen und in die Form der Datenbank bringen. None = nicht angegeben, leer = entfernen."""
+    fields: dict = {}
+    try:
+        for key, value in given.items():
+            if value is None:
+                continue
+            if key in contacts.TEXT_FIELDS:
+                fields[key] = contacts.clean_text(key, value)
+            elif key in contacts.ENTRY_FIELDS:
+                fields[key] = contacts.clean_entries(key, value)
+            elif key == "birthday":
+                fields[key] = contacts.check_birthday(value)
+            elif key == "tags":
+                fields[key] = clean_tags(value)
+            elif key == "favorite":
+                fields[key] = int(value)
+    except contacts.ContactError as e:
+        raise ToolError(str(e)) from None
+    return fields
+
+
+def with_age(contact: dict) -> dict:
+    """Für Claude: Alter und nächster Geburtstag ausgerechnet dazu."""
+    if contact.get("birthday"):
+        nxt = contacts.next_birthday(contact["birthday"], today())
+        contact["age"] = contacts.age(contact["birthday"], today())
+        contact["next_birthday"] = nxt.isoformat() if nxt else None
+    return contact
+
+
+def create_contact(given: dict, source: str, note: str | None = None) -> dict:
+    fields = contact_fields(given)
+    if not contacts.has_identity(fields):
+        raise ToolError("Ein Kontakt braucht mindestens einen Namen, eine Firma, eine Nummer oder eine E-Mail-Adresse")
+    row = {**{key: "" for key in contacts.NAME_FIELDS}, **fields, "source": source}
+    if note is not None and note.strip():
+        row["notes"] = [{"text": check_contact_note(note)}]
+    return store.get_contact(store.insert_contacts([row], now_iso())[0])
+
+
+def check_contact_note(text: str) -> str:
+    try:
+        return contacts.check_note(text)
+    except contacts.ContactError as e:
+        raise ToolError(str(e)) from None
+
+
+def create_contact_note(contact_id: int, text: str, noted_at: str | None, source: str) -> dict:
+    require_contact(contact_id)
+    now = now_iso()
+    return store.add_contact_note(contact_id, check_contact_note(text), check_stamp(noted_at) if noted_at else now, source, now)
+
+
+def contact_summary(c: dict) -> dict:
+    """Kurzform für Listen: woran man die Person erkennt, ohne das ganze Wissen."""
+    keys = ("id", "name", "nickname", "company", "job_title", "relation", "city", "birthday", "phones", "emails", "tags", "favorite")
+    out = {k: c[k] for k in keys if c[k] not in (None, "", [], False)}
+    out["notes"] = len(c["notes"])
+    if c["notes"]:
+        out["latest_note"] = {"noted_at": c["notes"][0]["noted_at"], "text": c["notes"][0]["text"][:200]}
+    return out
+
+
+@mcp.tool(title="Kontakte suchen", annotations=READ)
+def list_contacts(
+    search: Annotated[str | None, Field(description="Teiltext in Name, Spitzname, Firma, Wohnort, Beziehung, Nummer, E-Mail oder im festgehaltenen Wissen")] = None,
+    tag: str | None = None,
+    favorite: Annotated[bool | None, Field(description="true = nur Favoriten")] = None,
+    limit: int = 50,
+) -> dict:
+    """Kontakte des Nutzers in Kurzform (Favoriten oben, dann nach Namen), mit der Zahl der Einträge und dem
+    neuesten. Alles über eine Person liefert get_contact."""
+    where, params = [], []
+    for word in (search or "").split():
+        where.append("""(first_name LIKE ? OR last_name LIKE ? OR nickname LIKE ? OR company LIKE ? OR job_title LIKE ? OR city LIKE ?
+                         OR relation LIKE ? OR how_met LIKE ? OR phones LIKE ? OR emails LIKE ? OR tags LIKE ?
+                         OR EXISTS (SELECT 1 FROM contact_notes n WHERE n.contact_id = contacts.id AND n.text LIKE ?))""")
+        params += [f"%{word}%"] * 12
+    if tag:
+        where.append("EXISTS (SELECT 1 FROM json_each(contacts.tags) WHERE value = ? COLLATE NOCASE)")
+        params.append(tag.lstrip("#"))
+    if favorite:
+        where.append("favorite")
+    found = store.query_contacts(where, params, max(1, min(limit, 500)))
+    return {"count": len(found), "contacts": [contact_summary(c) for c in found]}
+
+
+@mcp.tool(title="Kontakt anzeigen", annotations=READ)
+def get_contact(contact_id: int) -> dict:
+    """Alles über eine Person: feste Angaben, Alter und nächster Geburtstag, dazu das festgehaltene Wissen
+    (notes, neueste zuerst, jeweils mit Datum und Uhrzeit)."""
+    return with_age(require_contact(contact_id))
+
+
+@mcp.tool(title="Geburtstage", annotations=READ)
+def list_birthdays(days: Annotated[int, Field(description="Wie viele Tage voraus")] = 30) -> dict:
+    """Wer in den nächsten Tagen Geburtstag hat, der nächste zuerst."""
+    day, horizon = today(), max(1, min(days, 366))
+    coming = []
+    for c in store.all_contacts():
+        nxt = contacts.next_birthday(c["birthday"], day)
+        if nxt and (nxt - day).days <= horizon:
+            turns = contacts.age(c["birthday"], nxt)
+            coming.append({"id": c["id"], "name": c["name"], "date": nxt.isoformat(), "weekday": WEEKDAYS[nxt.weekday()],
+                           "in_days": (nxt - day).days, **({"turns": turns} if turns is not None else {})})
+    return {"today": day.isoformat(), "birthdays": sorted(coming, key=lambda b: b["in_days"])}
+
+
+@mcp.tool(title="Kontakt anlegen", annotations=WRITE)
+def add_contact(
+    first_name: str | None = None,
+    last_name: str | None = None,
+    nickname: str | None = None,
+    phones: Annotated[Entries | None, Field(description='[{"label": "Mobil", "value": "+49 171 …"}]; label: Mobil, Privat, Arbeit, Fax oder Sonstige')] = None,
+    emails: Annotated[Entries | None, Field(description='[{"label": "Privat", "value": "…"}]; label: Privat, Arbeit oder Sonstige')] = None,
+    birthday: Annotated[str | None, Field(description="YYYY-MM-DD, ohne bekanntes Jahr --MM-DD")] = None,
+    city: Annotated[str | None, Field(description="Wohnort")] = None,
+    address: str | None = None,
+    company: str | None = None,
+    job_title: Annotated[str | None, Field(description="Beruf oder Position")] = None,
+    relation: Annotated[str | None, Field(description="Beziehung zum Nutzer, kurz: Familie, Freundin, Kollege, Kunde …")] = None,
+    how_met: Annotated[str | None, Field(description="Woher die beiden sich kennen")] = None,
+    website: str | None = None,
+    linkedin: Annotated[str | None, Field(description="Profil-Adresse")] = None,
+    instagram: Annotated[str | None, Field(description="Benutzername oder Adresse")] = None,
+    links: Annotated[Entries | None, Field(description='Weitere Profile: [{"label": "GitHub", "value": "https://…"}]')] = None,
+    tags: list[str] | None = None,
+    favorite: bool | None = None,
+    note: Annotated[str | None, Field(description="Erstes Wissen über die Person, wird mit Datum und Uhrzeit festgehalten")] = None,
+) -> dict:
+    """Legt einen Kontakt an. Vorher mit list_contacts prüfen, ob es die Person schon gibt. Nur setzen, was der
+    Nutzer genannt hat; alles, was in kein Feld passt, als note bzw. später per add_contact_note."""
+    given = dict(locals())
+    return create_contact(given, "claude", given.pop("note"))
+
+
+@mcp.tool(title="Kontakt ändern", annotations=WRITE)
+def update_contact(
+    contact_id: int,
+    first_name: str | None = None,
+    last_name: str | None = None,
+    nickname: Annotated[str | None, Field(description="Leerer String entfernt das Feld – gilt für alle Textfelder")] = None,
+    phones: Annotated[Entries | None, Field(description="Ersetzt alle Nummern; vorhandene mitgeben, wenn nur eine dazukommt")] = None,
+    emails: Annotated[Entries | None, Field(description="Ersetzt alle Adressen")] = None,
+    birthday: Annotated[str | None, Field(description="YYYY-MM-DD, ohne bekanntes Jahr --MM-DD; leerer String entfernt ihn")] = None,
+    city: str | None = None,
+    address: str | None = None,
+    company: str | None = None,
+    job_title: str | None = None,
+    relation: str | None = None,
+    how_met: str | None = None,
+    website: str | None = None,
+    linkedin: str | None = None,
+    instagram: str | None = None,
+    links: Annotated[Entries | None, Field(description="Ersetzt alle weiteren Profile")] = None,
+    tags: Annotated[list[str] | None, Field(description="Ersetzt alle Tags; [] entfernt sie")] = None,
+    favorite: bool | None = None,
+) -> dict:
+    """Feste Angaben eines Kontakts ändern. Nicht angegebene Felder bleiben unverändert. Neues Wissen über die
+    Person gehört nicht hierher, sondern in add_contact_note."""
+    given = dict(locals())
+    current = require_contact(given.pop("contact_id"))
+    fields = contact_fields(given)
+    if not fields:
+        return current
+    if not contacts.has_identity({**current, **fields}):
+        raise ToolError("Ein Kontakt braucht mindestens einen Namen, eine Firma, eine Nummer oder eine E-Mail-Adresse")
+    return store.update_contact(contact_id, fields, now_iso())
+
+
+@mcp.tool(title="Wissen über eine Person festhalten", annotations=WRITE)
+def add_contact_note(
+    contact_id: int,
+    text: Annotated[str, Field(description="Eine Information in den Worten des Nutzers")],
+    noted_at: Annotated[str | None, Field(description="Nur wenn der Nutzer einen anderen Zeitpunkt nennt: YYYY-MM-DDTHH:MM; sonst jetzt")] = None,
+) -> dict:
+    """Hält fest, was der Nutzer über eine Person erzählt – mit Datum und Uhrzeit, fortlaufend. Ein Eintrag je
+    Information. Feste Angaben (Nummer, Geburtstag, Wohnort, Job) stattdessen per update_contact setzen."""
+    note = create_contact_note(contact_id, text, noted_at, "claude")
+    return {"note": note, "contact": contact_summary(store.get_contact(contact_id))}
+
+
+@mcp.tool(title="Eintrag ändern", annotations=WRITE)
+def update_contact_note(
+    note_id: int,
+    text: str | None = None,
+    noted_at: Annotated[str | None, Field(description="YYYY-MM-DDTHH:MM")] = None,
+) -> dict:
+    """Einen Eintrag aus dem Wissen über eine Person korrigieren (Text oder Zeitpunkt)."""
+    current = require_contact_note(note_id)
+    fields: dict = {}
+    if text is not None:
+        fields["text"] = check_contact_note(text)
+    if noted_at is not None:
+        fields["noted_at"] = check_stamp(noted_at)
+    return store.update_contact_note(note_id, fields, now_iso()) if fields else current
+
+
+@mcp.tool(
+    title="Einträge löschen",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False),
+)
+def delete_contact_notes(note_ids: list[int]) -> dict:
+    """Einträge aus dem Wissen über Personen endgültig löschen."""
+    for note_id in note_ids:
+        require_contact_note(note_id)
+    for note_id in note_ids:
+        store.delete_contact_note(note_id)
+    return {"deleted": note_ids}
+
+
+@mcp.tool(
+    title="Kontakte löschen",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False),
+)
+def delete_contacts(contact_ids: list[int]) -> dict:
+    """Kontakte endgültig löschen, samt allem, was über sie festgehalten wurde."""
+    for contact_id in contact_ids:
+        require_contact(contact_id)
+    for contact_id in contact_ids:
+        store.delete_contact(contact_id)
+    return {"deleted": contact_ids}
+
+
+def distinct_pairs() -> set[frozenset[int]]:
+    """Paare, die der Nutzer bei der Dublettensuche als verschiedene Menschen markiert hat."""
+    try:
+        return {frozenset(p) for p in json.loads(store.get_setting("contact_distinct") or "[]") if len(set(p)) == 2}
+    except (ValueError, TypeError):
+        return set()
+
+
+def save_distinct(pairs: set[frozenset[int]]) -> None:
+    alive = {c["id"] for c in store.all_contacts()}  # Gelöschte fallen bei der Gelegenheit heraus
+    store.set_setting("contact_distinct", json.dumps(sorted(sorted(p) for p in pairs if len(p) == 2 and p <= alive)))
+
+
+def mark_distinct(contact_ids: list[int], others: list[int] | None = None) -> None:
+    """Als verschiedene Menschen merken: alle untereinander – oder, mit others, jeden aus contact_ids gegen jeden
+    daraus (wie die beiden Seiten jeweils untereinander stehen, bleibt offen)."""
+    new = ({frozenset((a, b)) for a in contact_ids for b in others} if others is not None
+           else {frozenset((a, b)) for i, a in enumerate(contact_ids) for b in contact_ids[i + 1:]})
+    save_distinct(distinct_pairs() | new)
+
+
+def duplicate_contacts() -> list[dict]:
+    return contacts.duplicate_groups(store.all_contacts(), distinct_pairs())
+
+
+@mcp.tool(title="Doppelte Kontakte finden", annotations=READ)
+def find_duplicate_contacts() -> dict:
+    """Kontakte, die vermutlich dieselbe Person sind (gleiche Nummer, E-Mail-Adresse oder gleicher bzw. ähnlicher
+    Name). Je Gruppe die Kontakte in Kurzform, der Grund, sure (nichts widerspricht sich), keep: der vollständigste,
+    und apart: Paare darin, die der Nutzer schon als verschiedene Menschen markiert hat – die nie zusammenführen.
+    Zusammenführen mit merge_contacts – vorher dem Nutzer zeigen, was zusammengelegt würde. Eine Gruppe muss nicht
+    als Ganzes zusammen: nur einen Teil zusammenführen und den Rest per different_ids getrennt halten, oder mit
+    keep_contacts_apart alle als verschieden merken."""
+    by_id = {c["id"]: c for c in store.all_contacts()}
+    groups = [{**g, "contacts": [contact_summary(by_id[i]) for i in g["ids"]]} for g in duplicate_contacts()]
+    return {"count": len(groups), "groups": groups[:100]}
+
+
+@mcp.tool(title="Kontakte zusammenführen",
+          annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False))
+def merge_contacts(
+    keep_id: Annotated[int, Field(description="Dieser Kontakt bleibt; seine Angaben gehen vor")],
+    merge_ids: Annotated[list[int], Field(description="Diese gehen in keep_id auf und verschwinden danach")],
+    different_ids: Annotated[list[int] | None, Field(
+        description="Kontakte aus derselben Dubletten-Gruppe, die andere Menschen sind (z. B. gleicher Name): "
+                    "bleiben eigene Kontakte und werden nicht wieder mit diesem vorgeschlagen")] = None,
+) -> dict:
+    """Mehrere Kontakte derselben Person zu einem machen: Leere Felder werden gefüllt, Nummern, Adressen, Profile
+    und Tags ergänzt, alle Einträge ziehen mit um. Lässt sich nicht rückgängig machen."""
+    keep = require_contact(keep_id)
+    others = [require_contact(i) for i in dict.fromkeys(merge_ids) if i != keep_id]
+    if not others:
+        raise ToolError("merge_ids braucht mindestens einen anderen Kontakt")
+    gone = {c["id"] for c in others}
+    different = [require_contact(i)["id"] for i in dict.fromkeys(different_ids or [])]
+    if keep_id in different or gone & set(different):
+        raise ToolError("different_ids darf keinen der Kontakte enthalten, die zusammengeführt werden")
+    merged = store.merge_contacts(keep_id, sorted(gone), contacts.merged_fields(keep, others), now_iso())
+    # Von wem die Aufgegangenen verschieden waren, von dem ist es jetzt der, der bleibt
+    pairs = {frozenset(keep_id if i in gone else i for i in pair) for pair in distinct_pairs()}
+    save_distinct(pairs | {frozenset((keep_id, i)) for i in different})
+    return merged
+
+
+@mcp.tool(title="Kontakte getrennt halten", annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                                                        idempotentHint=True, openWorldHint=False))
+def keep_contacts_apart(
+    contact_ids: Annotated[list[int], Field(description="Mindestens zwei Kontakte, die verschiedene Menschen sind")],
+) -> dict:
+    """Merken, dass diese Kontakte verschiedene Menschen sind, auch wenn Name, Nummer oder Adresse gleich sind:
+    Die Dublettensuche schlägt sie nicht mehr miteinander vor. Ändert nichts an den Kontakten selbst."""
+    ids = [require_contact(i)["id"] for i in dict.fromkeys(contact_ids)]
+    if len(ids) < 2:
+        raise ToolError("contact_ids braucht mindestens zwei verschiedene Kontakte")
+    mark_distinct(ids)
+    return {"apart": ids}
+
+
+async def contact_suggestions(contact_id: int) -> dict:
+    """KI-Vorschläge für einen Kontakt, geprüft und auf das reduziert, was wirklich neu ist."""
+    contact = require_contact(contact_id)
+    if not contact["notes"]:
+        raise ToolError("Zu diesem Kontakt ist noch nichts festgehalten, aus dem sich etwas ablesen ließe.")
+    everyone = store.all_contacts()
+    tags = [t for t, _ in collections.Counter(t for c in everyone for t in c["tags"]).most_common()]
+    relations = [r for r, _ in collections.Counter(c["relation"] for c in everyone if c["relation"]).most_common()]
+    raw = await agent.suggest_contact(contact, tags, relations)
+    fields, seen = [], set()
+    for item in raw.get("fields") or []:
+        key = item.get("field") if isinstance(item, dict) else None
+        if key not in CONTACT_FIELDS or key in seen or not isinstance(item.get("value"), str):
+            continue
+        try:
+            value = contacts.check_birthday(item["value"]) if key == "birthday" else contacts.clean_text(key, item["value"])
+        except contacts.ContactError:
+            continue
+        if value and value != contact[key]:
+            seen.add(key)
+            fields.append({"field": key, "value": value, "old": contact[key], "why": str(item.get("why") or "").strip()[:200]})
+    have = {t.casefold() for t in contact["tags"]}
+    known = {t.casefold(): t for t in tags}
+    new_tags = []
+    for t in clean_tags([t.lower() for t in raw.get("tags") or [] if isinstance(t, str)])[:4]:
+        if t.casefold() not in have and len(t) <= 40:
+            new_tags.append(known.get(t.casefold(), t))
+    return {"fields": fields, "tags": new_tags}
+
+
+async def ai_duplicates() -> list[dict]:
+    """Was die Regeln nicht sehen: Kurzformen, Zusätze, Abkürzungen. Die KI bekommt nur Namen, Firma und Ort."""
+    rows = store.all_contacts()
+    if len(rows) > 1500:
+        raise ToolError("Für die KI-Suche sind es zu viele Kontakte (höchstens 1500).")
+    by_id = {c["id"]: c for c in rows}
+    known = {frozenset(g["ids"]) for g in duplicate_contacts()}
+    skip = distinct_pairs()
+    out, used = [], set()
+    for g in await agent.same_people(rows):
+        if not isinstance(g, dict) or not isinstance(g.get("ids"), list):
+            continue
+        ids = sorted({i for i in g["ids"] if isinstance(i, int) and i in by_id and i not in used})
+        if len(ids) < 2 or len(ids) > 6 or any(frozenset(ids) <= k for k in known):
+            continue
+        if any(frozenset((a, b)) in skip for i, a in enumerate(ids) for b in ids[i + 1:]):
+            continue
+        used.update(ids)
+        members = [by_id[i] for i in ids]
+        out.append({"ids": ids, "reasons": ["KI: " + (str(g.get("reason") or "").strip()[:160] or "vermutlich dieselbe Person")],
+                    "sure": False, "keep": max(members, key=lambda c: (contacts.weight(c), -c["id"]))["id"]})
+    return out
+
+
 # --- Weboberfläche ---------------------------------------------------------
 
 _failed_logins: dict[str, list[float]] = {}
@@ -1010,7 +1402,7 @@ async def api_tasks(request: Request) -> Response:
         return Response(status_code=304, headers={"ETag": etag})
     body = JSONResponse({
         "today": today().isoformat(), "now": now_iso(), "tasks": store.all_tasks(),
-        "quests": store.quests(), "sessions": store.sessions(), "drops": store.all_drops(),
+        "quests": store.quests(), "sessions": store.sessions(), "drops": store.all_drops(), "contacts": store.all_contacts(),
         "projects": store.project_paths(), "settings": settings_payload(),
     }).body
     return compressed(request, body, "application/json", {"ETag": etag, "Cache-Control": "no-cache"})
@@ -1542,6 +1934,160 @@ async def api_drop_token(request: Request) -> Response:
     return JSONResponse({"token": token, "url": f"{PUBLIC_URL}/api/drops"})
 
 
+# --- Kontakte: Weboberfläche -------------------------------------------------
+
+CONTACT_EDITABLE = {*contacts.TEXT_FIELDS, *contacts.ENTRY_FIELDS, "birthday", "tags", "favorite"}
+
+
+def contact_body(body, allowed: set[str]) -> dict:
+    """Typprüfung, die bei MCP-Aufrufen das SDK übernimmt."""
+    if not isinstance(body, dict) or not set(body) <= allowed:
+        raise ToolError(f"Erlaubte Felder: {', '.join(sorted(allowed))}")
+    for key in (*contacts.TEXT_FIELDS, "birthday", "text", "noted_at", "note"):
+        if key in body and not isinstance(body[key], str):
+            raise ToolError(f"{key} muss ein Text sein")
+    if "favorite" in body and not isinstance(body["favorite"], bool):
+        raise ToolError("favorite muss true oder false sein")
+    if "tags" in body and not is_str_list(body["tags"]):
+        raise ToolError("tags muss eine Liste von Texten sein")
+    return body
+
+
+@mcp.custom_route("/api/contacts", methods=["POST"])
+@mcp.custom_route("/api/contacts/{contact_id:int}", methods=["PATCH", "DELETE"])
+@writes
+async def api_contact(request: Request) -> Response:
+    if request.method == "POST":
+        body = contact_body(await request.json(), CONTACT_EDITABLE | {"note"})
+        return JSONResponse(create_contact({k: v for k, v in body.items() if k != "note"}, "app", body.get("note")))
+    contact_id = request.path_params["contact_id"]
+    if request.method == "DELETE":
+        delete_contacts([contact_id])
+        return Response(status_code=204)
+    return JSONResponse(update_contact(contact_id, **contact_body(await request.json(), CONTACT_EDITABLE)))  # Regeln wie das MCP-Tool
+
+
+@mcp.custom_route("/api/contacts/delete", methods=["POST"])
+@writes
+async def api_contacts_delete(request: Request) -> Response:
+    """{"ids": [...]}: mehrere auf einmal, z. B. um einen Import zurückzunehmen."""
+    ids = id_list(await json_object(request), "ids", most=contacts.MAX_IMPORT)
+    for contact_id in ids:
+        store.delete_contact(contact_id)
+    return Response(status_code=204)
+
+
+@mcp.custom_route("/api/contacts/{contact_id:int}/notes", methods=["POST"])
+@writes
+async def api_contact_notes(request: Request) -> Response:
+    """{"text": …, "noted_at": optional}: neuer Eintrag im Wissen über die Person."""
+    body = contact_body(await request.json(), {"text", "noted_at"})
+    create_contact_note(request.path_params["contact_id"], body.get("text", ""), body.get("noted_at") or None, "app")
+    return JSONResponse(store.get_contact(request.path_params["contact_id"]))
+
+
+@mcp.custom_route("/api/contact-notes/{note_id:int}", methods=["PATCH", "DELETE"])
+@writes
+async def api_contact_note(request: Request) -> Response:
+    note_id = request.path_params["note_id"]
+    contact_id = require_contact_note(note_id)["contact_id"]
+    if request.method == "DELETE":
+        delete_contact_notes([note_id])
+    else:
+        update_contact_note(note_id, **contact_body(await request.json(), {"text", "noted_at"}))
+    return JSONResponse(store.get_contact(contact_id))
+
+
+@mcp.custom_route("/api/contacts/duplicates", methods=["GET"])
+@signed_in
+async def api_contact_duplicates(request: Request) -> Response:
+    return JSONResponse({"groups": await asyncio.to_thread(duplicate_contacts), "ai": agent.ready()})
+
+
+@mcp.custom_route("/api/contacts/duplicates/ai", methods=["POST"])
+@writes
+async def api_contact_duplicates_ai(request: Request) -> Response:
+    """Mit dem Sprachmodell weitersuchen: gleiche Person trotz anderer Schreibweise."""
+    if not agent.ready():
+        raise ToolError("Der KI-Assistent ist nicht eingerichtet.")
+    try:
+        return JSONResponse({"groups": await ai_duplicates()})
+    except AgentError as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.custom_route("/api/contacts/merge", methods=["POST"])
+@writes
+async def api_contacts_merge(request: Request) -> Response:
+    """{"keep": id, "ids": [...], "apart": [...]}: die anderen gehen im ersten auf; apart sind Kontakte derselben
+    Gruppe, die andere Menschen sind und eigene Kontakte bleiben."""
+    body = await json_object(request)
+    if not isinstance(body.get("keep"), int) or isinstance(body.get("keep"), bool):
+        raise ToolError("keep muss eine ID sein")
+    apart = id_list(body, "apart", most=50) if body.get("apart") else []
+    return JSONResponse(merge_contacts(body["keep"], id_list(body, "ids", most=50), apart))
+
+
+@mcp.custom_route("/api/contacts/distinct", methods=["POST"])
+@writes
+async def api_contacts_distinct(request: Request) -> Response:
+    """{"ids": [...]}: das sind verschiedene Menschen – nicht wieder als Dublette vorschlagen. Mit "from": [...]
+    gilt das nur zwischen den beiden Seiten (jeder aus ids gegen jeden aus from)."""
+    body = await json_object(request)
+    mark_distinct(id_list(body, "ids", most=50), id_list(body, "from", most=50) if body.get("from") else None)
+    return Response(status_code=204)
+
+
+@mcp.custom_route("/api/contacts/{contact_id:int}/suggest", methods=["POST"])
+@writes
+async def api_contact_suggest(request: Request) -> Response:
+    """Die KI liest die Einträge zu einer Person und schlägt feste Angaben und Tags vor. Übernommen wird nichts."""
+    if not agent.ready():
+        raise ToolError("Der KI-Assistent ist nicht eingerichtet.")
+    try:
+        return JSONResponse(await contact_suggestions(request.path_params["contact_id"]))
+    except AgentError as e:
+        raise ToolError(str(e)) from None
+
+
+@mcp.custom_route(contacts.IMPORT_PATH, methods=["POST"])
+@writes
+async def api_contacts_import(request: Request) -> Response:
+    """Eine vCard-Datei (.vcf) als Body. Wer schon da ist, wird ergänzt statt doppelt angelegt.
+    Mit ?exact=1 wird jede Karte ein eigener Kontakt – so nimmt die Oberfläche ein Löschen zurück."""
+    text = contacts.decode_bytes(await request.body())
+    merge = request.query_params.get("exact") != "1"
+    try:
+        result = await asyncio.to_thread(contacts.import_vcards, store, text, now_iso(), merge)
+    except contacts.ContactError as e:
+        raise ToolError(str(e)) from None
+    if not result["found"]:
+        raise ToolError("In der Datei steht kein Kontakt. Erwartet wird eine vCard-Datei (.vcf).")
+    return JSONResponse(result)
+
+
+def vcard_file(rows: list[dict]) -> Response:
+    rows.sort(key=lambda c: (contacts.name_key(c), c["id"]))
+    return Response(contacts.export_vcards(rows, TZ), media_type="text/vcard; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="kontakte-{today().isoformat()}.vcf"', "Cache-Control": "no-store"})
+
+
+@mcp.custom_route("/api/contacts/export", methods=["GET"])
+@signed_in
+async def api_contacts_export(request: Request) -> Response:
+    """Alle Kontakte als vCard-Datei. Sie geht in jedem Adressbuch auf; hier wieder eingelesen,
+    kommt alles samt Einträgen zurück."""
+    return vcard_file(store.all_contacts())
+
+
+@mcp.custom_route("/api/contacts/export", methods=["POST"])
+@writes
+async def api_contacts_export_some(request: Request) -> Response:
+    """{"ids": [...]}: nur eine Auswahl – das, was in der Übersicht gerade gefiltert ist."""
+    wanted = set(id_list(await json_object(request), "ids", most=contacts.MAX_IMPORT))
+    return vcard_file([c for c in store.all_contacts() if c["id"] in wanted])
+
+
 @mcp.custom_route("/share", methods=["GET", "POST"])
 async def share(request: Request) -> Response:
     """Ziel des Teilen-Menüs (Web Share Target). Den POST fängt der Service Worker ab, legt Text und
@@ -1694,6 +2240,7 @@ app = mcp.streamable_http_app(
 MAX_BODY = 1_000_000  # Bytes; die größten echten Anfragen sind Beschreibungen mit wenigen KB
 MAX_UPLOAD = 60_000_000  # nur für Anhänge (bis zu 10 Dateien je Anfrage, je 25 MB nach Prüfung)
 UPLOAD_PATH = re.compile(r"/api/drops(/\d+/files)?")
+MAX_IMPORT = 8_000_000  # ein Adressbuch als vCard; Fotos nimmt die Oberfläche vor dem Hochladen heraus
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -1721,7 +2268,8 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
         length = dict(scope["headers"]).get(b"content-length", b"0")
-        limit = MAX_UPLOAD if UPLOAD_PATH.fullmatch(scope["path"]) else MAX_BODY
+        path = scope["path"]
+        limit = MAX_UPLOAD if UPLOAD_PATH.fullmatch(path) else MAX_IMPORT if path == contacts.IMPORT_PATH else MAX_BODY
         if length.isdigit() and int(length) > limit:
             await Response("Anfrage zu groß", status_code=413)(scope, receive, send)
             return
