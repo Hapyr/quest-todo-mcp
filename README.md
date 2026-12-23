@@ -140,6 +140,12 @@ Was man über Menschen weiß, an einem Ort: feste Angaben und darunter ein fortl
   Die Leiste unten führt die Ausgewählten zusammen, exportiert oder löscht sie. **Alle löschen** leert das
   Adressbuch, bei aktivem Filter nur die gezeigten. Jedes Löschen lässt sich direkt danach zurücknehmen – samt
   Einträgen.
+- **Auf dem Handy (CardDAV):** Die App ist das Adressbuch fürs Handy; WhatsApp, Signal und die Telefon-App lesen
+  die Kontakte von dort – ohne Umweg über Google. Unter Einstellungen → Kontakte auf dem Handy entsteht ein
+  Passwort, das nur die Kontakte lesen kann. iPhone: Einstellungen → Apps → Kontakte → Accounts → Account
+  hinzufügen → Andere → CardDAV-Account (Server `<app>.fly.dev`, Benutzername beliebig). Android: DAVx⁵ mit
+  `https://<app>.fly.dev/dav/`. Nur lesend: Angelegt und geändert wird in der App. Übertragen werden Name, Nummern,
+  Adressen, Geburtstag, Firma, Profile und Tags; die Einträge, Beziehung und Kennenlernen bleiben in der App.
 - **Gleicher Name, anderer Mensch:** Der Import ergänzt einen vorhandenen Kontakt nur, wenn außer dem Namen nichts
   dagegen spricht. Haben beide Nummern oder Adressen und keine davon gemeinsam, oder fallen die Geburtstage auf
   verschiedene Tage, entsteht ein eigener Kontakt; die Meldung nach dem Import nennt die Zahl. Gehören sie doch
@@ -166,6 +172,33 @@ Was man über Menschen weiß, an einem Ort: feste Angaben und darunter ein fortl
   alles unverändert zurück.
 - **Über Claude:** „Merk dir zu Lea, dass sie nach Berlin zieht“ hängt einen Eintrag an (`add_contact_note`),
   „Wer hat bald Geburtstag?“ fragt `list_birthdays`.
+
+## Journal
+
+Ein Eintrag je Tag – zum Schreiben, nicht zum Verwalten.
+
+- **Zwei Ansichten:** Das Journal öffnet immer auf der Seite von heute – nur Datum, Text und Leiste, zum
+  Losschreiben. „Durchblättern“ wechselt in die Leseansicht: Monatsblatt und Einträge links, rechts der Eintrag,
+  wie er aussieht, mit Bildtafel und den Menschen, die dabei waren. „Bearbeiten“ führt zurück in den Editor.
+
+- **Schreiben:** Die Seite des Tages ist ein Editor mit dem Nötigsten: fett, kursiv, Überschrift, Liste, nummerierte
+  Liste, Zitat. Formatiert wird über die Leiste (am Handy sitzt sie beim Tippen über der Tastatur) oder im
+  Schreibfluss: `# `, `- `, `1. ` und `> ` am Zeilenanfang. Gespeichert ist der Text als Markdown.
+- **Speichern** passiert von selbst, kurz nach dem letzten Tastendruck. Ohne Verbindung bleibt der Text auf dem
+  Gerät liegen und geht beim nächsten Mal hoch. Wurde derselbe Tag inzwischen auf einem anderen Gerät geändert,
+  fragt die App, welche Fassung gilt, statt eine zu überschreiben.
+- **Fotos** hängen am Tag, an einer Stelle unter dem Text: auswählen, hineinziehen oder einfügen. Sie werden schon
+  am Gerät verkleinert (schneller Upload), auf dem Server ohne Aufnahmeort und andere Metadaten gespeichert und
+  als Bildzeilen gleicher Höhe gezeigt; ein Tipp öffnet sie groß. Höchstens 24 je Tag.
+- **Menschen:** Im Text schreibst du einfach Namen. Darunter schlägt die App die Kontakte vor, die gemeint sein
+  könnten – Vorname, voller Name, Spitzname, auch „Leas Geburtstag“. Ein Tipp verknüpft, das Kreuz merkt sich
+  „nicht gemeint“ für diesen Tag. Bei Namensvettern steht dabei, woran man sie unterscheidet; wer oft im Journal
+  vorkommt, steht vorn. Am Kontakt steht umgekehrt, an welchen Tagen er im Journal vorkam.
+- **Wiederfinden:** Monatsblatt mit Punkten an den Tagen mit Eintrag, die Liste aller Einträge, die Suche oben
+  und „An diesem Tag“ mit den Einträgen der Vorjahre.
+- **Per Claude:** `write_journal` schreibt in den Tag (hängt an, ersetzt nur auf ausdrücklichen Wunsch) und
+  verknüpft dabei Kontakte, `list_journal` sucht nach Text, Mensch und Zeitraum, `get_journal` liefert einen Tag
+  ganz, `link_journal_people` verknüpft nachträglich. Löschen kann Claude Journaltage nicht.
 
 ## Aufgaben per KI anlegen
 
@@ -212,6 +245,10 @@ Ein geheimer Key (`TODO_ACCESS_KEY`) schützt alles, optional zusätzlich ein zw
 - **Überall abmelden** (Einstellungen → Sicherheit) beendet alle Browser-Sitzungen und OAuth-Verbindungen.
 - Sitzungs-Cookies sind mit einem zufälligen Geheimnis signiert, das nur in der Datenbank liegt – aus dem Key
   allein lässt sich keins bauen. „Überall abmelden“, das Einschalten von 2FA und ein Key-Wechsel erzeugen ein neues.
+- Das Adressbuch fürs Handy (`/dav/`) hat ein eigenes Passwort, von dem nur der Hash gespeichert ist. Es öffnet
+  nichts außer den Kontakten zum Lesen, gilt auch bei eingeschalteter 2FA und lässt sich jederzeit ersetzen oder
+  entfernen; „Überall abmelden“ entfernt es mit. Cookies und der Zugangs-Key gelten dort nicht. Fehlversuche
+  werden getrennt von der Anmeldung gebremst.
 - Bremse gegen Durchprobieren: 10 Fehlversuche je Adresse (IPv6: je /64-Netz) in 15 Minuten; falsche 2FA-Codes
   nach richtigem Key zählen zusätzlich über alle Adressen (5 in 15 Minuten).
 - Anfragen sind auf 1 MB begrenzt (Uploads 60 MB), auch ohne `Content-Length`. Bilder, die sich nicht verkleinert

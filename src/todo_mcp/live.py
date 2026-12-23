@@ -63,6 +63,8 @@ class Live:
                 data[kind] = rows
             if gone:
                 data["deleted"][kind] = gone
+        if "journal" in pending:  # nur die Tage; die Oberfläche holt sich, was sie gerade zeigt
+            data["journal"] = sorted(pending["journal"])
         if "settings" in pending:
             data["settings"] = self.settings()
         if "projects" in pending:  # klein genug, um immer die ganze Liste zu schicken

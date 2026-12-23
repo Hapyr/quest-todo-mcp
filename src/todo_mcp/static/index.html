@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400;500;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
 <!-- Nur die verwendeten Symbole laden (wenige KB statt der ganzen Schrift). Neues Symbol? Hier alphabetisch ergänzen. -->
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=add,add_link,add_task,alternate_email,archive,arrow_back,arrow_forward,attach_file,auto_awesome,auto_stories,badge,cake,calendar_month,call,category,center_focus_strong,check,check_box,check_box_outline_blank,check_circle,checklist,chevron_left,chevron_right,close,content_copy,create_new_folder,delete,delete_sweep,description,diversity_3,download,drag_indicator,edit,edit_note,emoji_events,error,event,event_available,event_busy,expand_less,expand_more,extension,flag,folder,group,handshake,history,home,image,inbox,info,insights,language,lightbulb,link,link_off,location_on,logout,mail,menu,merge,more_time,notes,notifications,notifications_active,notifications_off,pause,pause_circle,person,person_add,picture_as_pdf,pin,play_arrow,play_circle,push_pin,radio_button_unchecked,restart_alt,rocket_launch,schedule,search,search_off,select_all,sell,send,settings,shield,star,task_alt,timelapse,timer,tune,unarchive,upload,verified_user,view_kanban,view_week,wb_sunny,work&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,400,0..1,0&icon_names=add,add_link,add_photo_alternate,add_task,alternate_email,archive,arrow_back,arrow_forward,attach_file,auto_awesome,auto_stories,badge,cake,calendar_month,call,category,center_focus_strong,check,check_box,check_box_outline_blank,check_circle,checklist,chevron_left,chevron_right,close,contact_phone,content_copy,create_new_folder,delete,delete_sweep,description,diversity_3,download,drag_indicator,edit,edit_note,emoji_events,error,event,event_available,event_busy,expand_less,expand_more,extension,flag,folder,format_bold,format_italic,format_list_bulleted,format_list_numbered,format_quote,group,handshake,history,home,image,inbox,info,insights,language,lightbulb,link,link_off,location_on,logout,mail,menu,menu_book,merge,more_time,notes,notifications,notifications_active,notifications_off,pause,pause_circle,person,person_add,picture_as_pdf,pin,play_arrow,play_circle,push_pin,radio_button_unchecked,restart_alt,rocket_launch,schedule,search,search_off,select_all,sell,send,settings,shield,star,task_alt,timelapse,timer,title,tune,unarchive,upload,verified_user,view_kanban,view_week,wb_sunny,work&display=block" rel="stylesheet">
 <style>
   :root {
     color-scheme: light dark;
@@ -1324,6 +1324,215 @@
     .name-pair input { font-size: 20px; padding: 6px 8px; }
     .ent select, .ent .ent-label { flex-basis: 88px; width: 88px; }
   }
+  /* --- Journal: Schreiben (nur die Seite des Tages) und Lesen (Kalender, Liste, Eintrag) --- */
+  .jr { --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Noto Serif", serif; max-width: 1180px; }
+  .jr[data-mode="write"] { max-width: 780px; }
+  .jr[data-mode="write"] .jr-side, .jr[data-mode="write"] .jr-read, .jr[data-mode="read"] .jr-page { display: none; }
+  .jr[data-mode="read"] { display: grid; grid-template-columns: 312px minmax(0, 1fr); gap: 20px; align-items: start; }
+
+  /* Fließtext – im Editor und beim Lesen derselbe Satz */
+  .jr-prose { font-family: var(--serif); font-size: 19px; line-height: 1.75; overflow-wrap: anywhere; color: var(--text); }
+  .jr-prose > * { margin: 0 0 .8em; }
+  .jr-prose > :last-child { margin-bottom: 0; }
+  .jr-prose h2 { font-size: 1.32em; font-weight: 600; line-height: 1.3; margin-top: 1.2em; letter-spacing: -.005em; }
+  .jr-prose h2:first-child { margin-top: 0; }
+  .jr-prose blockquote { margin-left: 0; margin-right: 0; padding: .05em 0 .05em 18px; border-left: 2px solid var(--primary); color: var(--text-2); font-style: italic; }
+  .jr-prose blockquote + blockquote { margin-top: -.8em; }
+  .jr-prose ul, .jr-prose ol { padding-left: 1.4em; }
+  .jr-prose li { margin: .15em 0; }
+  .jr-prose li::marker { color: var(--text-3); }
+  .jr-prose b, .jr-prose strong { font-weight: 700; }
+
+  /* Schreiben */
+  .jr-page { background: var(--surface); border-radius: 24px; min-height: calc(100vh - 112px); display: flex; flex-direction: column; box-shadow: var(--elev-1); min-width: 0; }
+  .jr-head { display: flex; align-items: center; gap: 4px; padding: 30px 40px 0 44px; }
+  .jr-title { flex: 1; min-width: 0; position: relative; border: 0; background: transparent; text-align: left; cursor: pointer; padding: 6px 12px; margin-left: -12px; border-radius: 14px; }
+  .jr-title:hover { background: var(--hover); }
+  .jr-title small, .rd-title small { display: block; color: var(--text-3); font-size: 12px; font-weight: 500; letter-spacing: .09em; text-transform: uppercase; }
+  .jr-title b { display: block; font-family: var(--serif); font-size: 36px; font-weight: 400; line-height: 1.2; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jr-title input { position: absolute; left: 12px; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+  .jr-head .chip { border-radius: 16px; margin-right: 4px; }
+  .jr-head .btn.outlined, .rd-top .btn.outlined { height: 36px; padding: 0 14px 0 12px; margin-left: 8px; }
+  .jr-head .btn .icon, .rd-top .btn .icon { font-size: 18px; }
+  .jr-bar { display: flex; gap: 2px; align-self: flex-start; margin: 16px 0 0 38px; padding: 3px; position: sticky; top: 78px; z-index: 3; background: var(--container); border-radius: 12px; }
+  .jr-bar button { width: 36px; height: 32px; border-radius: 9px; border: 0; background: transparent; cursor: pointer; color: var(--text-2); display: grid; place-items: center; }
+  .jr-bar button:hover { background: var(--hover); }
+  .jr-bar button[aria-pressed="true"] { background: var(--surface); color: var(--primary); box-shadow: var(--elev-1); }
+  .jr-bar .sep { width: 1px; margin: 7px 4px; background: var(--outline); opacity: .6; }
+  .jr-bar .done { display: none; }
+  .jr-ed { flex: 1; outline: 0; padding: 22px 44px 36px; min-height: 300px; cursor: text; position: relative; -webkit-user-select: text; user-select: text; caret-color: var(--primary); }
+  .jr-ed.loading { opacity: .4; }
+  .jr-ed.is-empty::before { content: attr(data-ph); position: absolute; color: var(--text-3); pointer-events: none; font-style: italic; }
+  .jr-note { margin: 14px 44px 0; padding: 10px 14px; border-radius: 12px; background: var(--primary-container); color: var(--on-primary-container); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 13.5px; }
+  .jr-note span { flex: 1; min-width: 200px; }
+  .jr-box { padding: 0 44px; }
+  .jr-box:not(:empty) { margin-bottom: 22px; }
+  .jr-box.over { outline: 2px dashed var(--primary); outline-offset: 6px; border-radius: 14px; }
+  /* Fotos beim Schreiben: Zeilen gleicher Höhe, jedes Bild in seinem Seitenverhältnis */
+  .jr-photos { display: flex; flex-wrap: wrap; gap: 4px; border-radius: 16px; overflow: hidden; }
+  .jr-photos.many::after { content: ""; flex: 1000 1 0; }
+  .jr-ph { position: relative; border: 0; padding: 0; cursor: zoom-in; background: var(--container); overflow: hidden; min-width: 0; max-height: 460px; }
+  .jr-ph img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }
+  .jr-ph:hover img, .rd-gallery button:hover img { transform: scale(1.025); }
+  .jr-ph.up { cursor: progress; }
+  .jr-ph.up img { opacity: .45; }
+  .jr-ph.up::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border-radius: 50%; border: 2.5px solid var(--primary); border-right-color: transparent; animation: jr-spin .8s linear infinite; }
+  @keyframes jr-spin { to { transform: rotate(360deg); } }
+  .jr-people { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .jr-person { display: inline-flex; align-items: center; height: 34px; border-radius: 17px; background: var(--container); max-width: 100%; }
+  .jr-person > button { border: 0; background: transparent; cursor: pointer; height: 34px; display: inline-flex; align-items: center; gap: 7px; font-weight: 500; min-width: 0; }
+  .jr-person .who { padding: 0 2px 0 5px; border-radius: 17px 0 0 17px; }
+  .jr-person .who span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jr-person .x { width: 30px; justify-content: center; color: var(--text-3); border-radius: 0 17px 17px 0; }
+  .jr-person .x .icon { font-size: 16px; }
+  .jr-person > button:hover { background: var(--hover); }
+  .jr-person.sugg { background: transparent; box-shadow: inset 0 0 0 1px var(--outline); }
+  .jr-person.sugg .who { color: var(--primary); padding: 0 4px 0 8px; }
+  .jr-person.sugg .who > .icon { font-size: 17px; }
+  .jr-person small { color: var(--text-3); font-weight: 400; }
+  .jr-hint { font-size: 12px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin: 0 0 10px; display: flex; align-items: center; gap: 6px; }
+  .jr-people + .jr-hint { margin-top: 16px; }
+  .jr-hint .icon { font-size: 16px; color: var(--primary); }
+  .jr-echo { display: flex; flex-direction: column; gap: 6px; }
+  .jr-ref { display: flex; gap: 12px; width: 100%; text-align: left; border: 0; background: var(--container); padding: 11px 14px; border-radius: 12px; cursor: pointer; align-items: baseline; }
+  .jr-ref:hover { background: var(--container-high); }
+  .jr-ref b { font-weight: 500; white-space: nowrap; font-size: 13px; }
+  .jr-ref span { color: var(--text-2); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .jr-foot { display: flex; align-items: center; gap: 4px; margin-top: auto; padding: 8px 30px 10px 32px; border-top: 1px solid var(--divider); min-height: 56px; }
+  .jr-foot .btn { height: 36px; padding: 0 12px; cursor: pointer; }
+  .jr-foot .btn .icon { font-size: 19px; }
+  .jr-foot .meta { flex: 1; text-align: right; font-size: 12px; color: var(--text-3); padding: 0 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jr-status:not(:empty)::before { content: " · "; }
+  .jr-foot .meta > .jr-status:first-child::before { content: ""; }
+  .jr-status.err { color: var(--danger); }
+  #ct-journal .jr-ref { margin-bottom: 6px; }
+
+  /* Lesen: Seitenleiste mit Monatsblatt und Einträgen */
+  .jr-side { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
+  .jr-cal { background: var(--surface); border-radius: var(--radius); padding: 10px 12px 12px; box-shadow: var(--elev-1); }
+  .jr-cal-head { display: flex; align-items: center; }
+  .jr-cal-head b { flex: 1; font-weight: 500; padding-left: 6px; }
+  .jr-cal-head .icon-btn { width: 32px; height: 32px; }
+  .jr-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-top: 4px; }
+  .jr-cal-grid .wd { font-size: 11px; color: var(--text-3); text-align: center; padding: 4px 0; }
+  .jr-cal-grid button {
+    aspect-ratio: 1; border: 0; padding: 0; background: transparent; border-radius: 50%; cursor: pointer; font-size: 13px;
+    position: relative; color: var(--text-3); font-variant-numeric: tabular-nums;
+  }
+  .jr-cal-grid button:hover { background: var(--hover); }
+  .jr-cal-grid button:disabled { opacity: .3; cursor: default; background: transparent; }
+  .jr-cal-grid .has { color: var(--text); font-weight: 500; }
+  .jr-cal-grid .has::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--primary); }
+  .jr-cal-grid .now { box-shadow: inset 0 0 0 1px var(--outline); }
+  .jr-cal-grid .sel, .jr-cal-grid .sel:hover { background: var(--primary); color: var(--on-primary); }
+  .jr-cal-grid .sel::after { background: var(--on-primary); }
+  .jr-month { font-size: 12px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); padding: 8px 6px 6px; }
+  .jr-item {
+    display: flex; gap: 12px; width: 100%; text-align: left; border: 0; background: var(--surface); padding: 12px;
+    cursor: pointer; border-radius: 14px; margin-bottom: 6px; align-items: flex-start; box-shadow: var(--elev-1);
+  }
+  .jr-item:hover { background: color-mix(in srgb, var(--surface) 92%, var(--text)); }
+  .jr-item[aria-current="true"] { background: var(--primary-container); color: var(--on-primary-container); box-shadow: none; }
+  .jr-date { width: 34px; text-align: center; flex-shrink: 0; }
+  .jr-date b { display: block; font-family: var(--serif); font-size: 22px; font-weight: 400; line-height: 1.1; }
+  .jr-date small { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+  .jr-item[aria-current="true"] small, .jr-item[aria-current="true"] .jr-ex p, .jr-item[aria-current="true"] .jr-who { color: inherit; opacity: .8; }
+  .jr-ex { flex: 1; min-width: 0; }
+  .jr-ex p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .jr-item > img { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; flex-shrink: 0; background: var(--container); }
+  .jr-who { display: flex; gap: 3px; margin-top: 6px; align-items: center; font-size: 12px; color: var(--text-3); }
+  .jr-who .icon { font-size: 14px; margin-left: 4px; }
+  .avatar.xs { width: 20px; height: 20px; font-size: 9px; }
+  .avatar.xs .icon { font-size: 13px; }
+  .avatar.sm { width: 24px; height: 24px; font-size: 10.5px; }
+  .avatar.sm .icon { font-size: 15px; }
+  .jr-none { color: var(--text-3); font-size: 13px; padding: 16px 8px; text-align: center; }
+  .jr-side .btn.text { align-self: center; }
+
+  /* Lesen: der Eintrag */
+  .jr-read { background: var(--surface); border-radius: 24px; box-shadow: var(--elev-1); min-height: calc(100vh - 112px); min-width: 0; }
+  .rd-top { display: flex; align-items: center; gap: 2px; padding: 14px 20px 0 14px; }
+  .rd-top .grow { flex: 1; }
+  .jr-back { display: none; }
+  .rd-body { max-width: 760px; margin: 0 auto; padding: 10px 48px 48px; }
+  .rd-title h2 { font-family: var(--serif); font-size: 44px; font-weight: 400; line-height: 1.15; letter-spacing: -.015em; margin: 4px 0 0; }
+  .rd-title h2 span { color: var(--text-3); }
+  .rd-people { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; margin: 16px 0 0 -8px; }
+  .rd-people .lbl { font-size: 12px; font-weight: 500; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); margin: 0 6px 0 8px; }
+  .rd-person { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 6px; border: 0; border-radius: 18px; background: transparent; cursor: pointer; font-weight: 500; }
+  .rd-person:hover { background: var(--hover); }
+  .rd-gallery { display: grid; gap: 4px; height: 400px; margin: 26px 0 0; border-radius: 20px; overflow: hidden; }
+  .rd-gallery button { position: relative; border: 0; padding: 0; cursor: zoom-in; background: var(--container); overflow: hidden; min-width: 0; min-height: 0; }
+  .rd-gallery img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s ease; }
+  .rd-gallery.n1 { height: auto; }
+  .rd-gallery.n2 { grid-template-columns: 1fr 1fr; }
+  .rd-gallery.n3 { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; }
+  .rd-gallery.n4 { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr 1fr; }
+  .rd-gallery.n5 { grid-template-columns: 2fr 1fr 1fr; grid-template-rows: 1fr 1fr; }
+  .rd-gallery.n3 button:first-child, .rd-gallery.n5 button:first-child { grid-row: span 2; }
+  .rd-gallery.n4 button:first-child { grid-row: span 3; }
+  .rd-gallery .more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); color: #fff; font-size: 22px; font-weight: 500; }
+  .rd-text { margin-top: 30px; }
+  .rd-more { margin-top: 40px; padding-top: 22px; border-top: 1px solid var(--divider); }
+  .rd-empty { text-align: center; color: var(--text-3); padding: 72px 0 48px; }
+  .rd-empty .icon { font-size: 44px; opacity: .6; }
+  .rd-empty p { margin: 10px 0 0; }
+
+  dialog.lightbox { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border-radius: 0; background: #000; color: #fff; overflow: hidden; }
+  dialog.lightbox[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  dialog.lightbox::backdrop { background: #000; }
+  .lb-top { display: flex; align-items: center; gap: 4px; padding: max(8px, env(safe-area-inset-top)) 8px 8px 16px; font-size: 14px; }
+  .lb-top span { flex: 1; opacity: .8; font-variant-numeric: tabular-nums; }
+  .lb-top .icon-btn, .lb-nav { color: #fff; }
+  .lb-top .icon-btn:hover, .lb-nav:hover { background: rgba(255, 255, 255, .14); }
+  .lb-stage { position: relative; min-height: 0; overflow: hidden; touch-action: pan-y pinch-zoom; }
+  .lb-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .lb-nav { position: absolute; top: 50%; margin-top: -24px; width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .35); cursor: pointer; display: grid; place-items: center; }
+  .lb-nav.prev { left: 12px; }
+  .lb-nav.next { right: 12px; }
+  .lb-nav .icon { font-size: 28px; }
+  dialog.jr-pick { width: min(400px, calc(100vw - 16px)); left: 0; right: 0; top: 12vh; margin: 0 auto; max-height: min(560px, 76vh); }
+  .jr-pick .pp-row { gap: 10px; height: auto; min-height: 44px; padding: 6px 10px; }
+  .jr-pick .pp-row small { color: var(--text-3); margin-left: 6px; font-size: 12px; }
+  .jr-pick .pp-row > .icon { color: var(--primary); }
+
+  @media (max-width: 760px) {
+    .jr[data-mode="read"] { display: block; }
+    .jr[data-mode="read"][data-pane="page"] .jr-side, .jr[data-mode="read"][data-pane="list"] .jr-read { display: none; }
+    .jr-side { position: static; max-height: none; overflow: visible; }
+    .jr-page, .jr-read { margin: 0 -16px -48px; border-radius: 0; box-shadow: none; min-height: calc(100dvh - 72px); padding-bottom: env(safe-area-inset-bottom); }
+    .jr-prose { font-size: 18.5px; line-height: 1.7; }
+    .jr-head { padding: 14px 8px 0 20px; }
+    .jr-title b { font-size: 28px; }
+    .jr-browse span:last-child { display: none; }
+    .jr-head .btn.outlined { padding: 0; width: 40px; height: 40px; border: 0; margin-left: 0; }
+    .jr-head .btn .icon { font-size: 22px; color: var(--text-2); }
+    .jr-ed { padding: 16px 20px 32px; min-height: 46dvh; }
+    .jr-box { padding: 0 20px; }
+    .jr-note { margin: 12px 20px 0; }
+    .jr-foot { padding: 6px 8px 8px 10px; }
+    .jr-bar { display: none; }
+    /* Beim Schreiben sitzt die Formatierleiste direkt über der Tastatur */
+    body.jr-typing .jr-bar {
+      display: flex; position: fixed; left: 0; right: 0; top: auto; bottom: var(--kb, 0px); z-index: 60; margin: 0; padding: 4px 6px;
+      align-self: auto; border-radius: 0; background: var(--surface); border-top: 1px solid var(--divider); box-shadow: 0 -4px 16px -8px rgba(0, 0, 0, .3);
+    }
+    body.jr-typing .jr-bar button { width: 44px; height: 42px; }
+    body.jr-typing .jr-bar button[aria-pressed="true"] { background: var(--primary-container); box-shadow: none; }
+    body.jr-typing .jr-bar .sep { display: none; }
+    body.jr-typing .jr-bar .done { display: grid; margin-left: auto; width: auto; padding: 0 14px; color: var(--primary); font-weight: 500; }
+    body.jr-typing .jr-ed { padding-bottom: 72px; }
+    body.jr-writing .fab { display: none !important; }
+    .jr-back { display: grid; }
+    .rd-top { padding: 8px 12px 0 6px; position: sticky; top: 72px; z-index: 3; background: var(--surface); }
+    .rd-body { padding: 8px 20px 40px; }
+    .rd-title h2 { font-size: 34px; }
+    .rd-gallery { height: 300px; margin-top: 20px; border-radius: 16px; }
+    .rd-gallery.n5 { grid-template-columns: 1fr 1fr; grid-template-rows: 2fr 1fr 1fr; }
+    .rd-gallery.n5 button:first-child { grid-row: auto; grid-column: span 2; }
+    .rd-text { margin-top: 24px; }
+    .lb-nav { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -1359,6 +1568,7 @@
     <div class="side-cap">Daneben</div>
     <button class="side-item" data-view="drops" title="Ablage"><span class="icon">inbox</span><span class="label">Ablage</span></button>
     <button class="side-item" data-view="contacts" title="Kontakte"><span class="icon">group</span><span class="label">Kontakte</span></button>
+    <button class="side-item" data-view="journal" title="Journal"><span class="icon">menu_book</span><span class="label">Journal</span></button>
   </div>
   <div class="side-foot">
     <button class="side-item" data-guide="" title="Prinzipien & Anleitung (?)"><span class="icon">auto_stories</span><span class="label">Anleitung</span></button>
@@ -1372,6 +1582,8 @@
 <dialog id="dlg"><div id="dlg-body"></div></dialog>
 <dialog id="proj" class="proj-pop" aria-label="Projekt wählen"></dialog>
 <dialog id="links" class="proj-pop link-pop" aria-label="Verknüpfen"></dialog>
+<dialog id="jr-pick" class="proj-pop jr-pick" aria-label="Menschen verknüpfen"></dialog>
+<dialog id="jr-lb" class="lightbox" aria-label="Foto"></dialog>
 <dialog id="focus" class="focus" aria-label="Fokus"><div id="focus-body"></div></dialog>
 <dialog id="guide" class="focus guide" aria-label="Prinzipien"><div id="guide-body"></div></dialog>
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
@@ -1394,7 +1606,7 @@ const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
 const WD_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WD_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const QUEST_COLORS = ["#d93025", "#1a73e8", "#1e8e3e", "#9334e6", "#e8710a", "#12b5cb", "#e52592", "#f9ab00"];
-const VIEWS = ["today", "plan", "list", "board", "calendar", "quests", "review", "drops", "contacts"];
+const VIEWS = ["today", "plan", "list", "board", "calendar", "quests", "review", "drops", "contacts", "journal"];
 
 const state = {
   tasks: [], quests: [], sessions: [], projects: [], settings: { weekly_target_hours: 20 },
@@ -1410,6 +1622,7 @@ const state = {
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
 };
 state.dropView = ["time", "cat", "tag"].includes(store.get("dropView")) ? store.get("dropView") : "time";
 state.ctSort = ["first", "last", "recent"].includes(store.get("ctSort")) ? store.get("ctSort") : "first";
@@ -2138,7 +2351,7 @@ function renderReview() {
   </div>`;
 }
 
-const VIEW_LABELS = { today: "Heute", plan: "Planen", list: "Liste", board: "Board", calendar: "Kalender", quests: "Quests", review: "Rückblick", drops: "Ablage", contacts: "Kontakte" };
+const VIEW_LABELS = { today: "Heute", plan: "Planen", list: "Liste", board: "Board", calendar: "Kalender", quests: "Quests", review: "Rückblick", drops: "Ablage", contacts: "Kontakte", journal: "Journal" };
 const TASK_VIEWS = ["today", "plan", "list", "board", "calendar"];
 const PROJECT_VIEWS = ["today", "plan", "list", "board", "calendar", "drops"]; // nur dort filtert ein Projekt
 
@@ -2149,7 +2362,7 @@ function renderChips() {
   if (state.project && !projects.includes(state.project)) state.project = null;
   // Kopfzeile: wo man ist, in welchem Projekt (Umschalter), und ein Tipp zur Ablage bzw. zurück zu Heute
   document.getElementById("view-title").textContent = VIEW_LABELS[state.view] || "Aufgaben";
-  document.getElementById("q").placeholder = { contacts: "Kontakte durchsuchen", drops: "Ablage durchsuchen" }[state.view] || "Suchen";
+  document.getElementById("q").placeholder = { contacts: "Kontakte durchsuchen", drops: "Ablage durchsuchen", journal: "Journal durchsuchen" }[state.view] || "Suchen";
   const p = state.project;
   const path = p ? projParts(p).map((x, i, all) => i < all.length - 1 ? `<span class="up">${esc(x)} › </span>` : esc(x)).join("") : "Alle Projekte";
   document.getElementById("view-filter").innerHTML = PROJECT_VIEWS.includes(state.view)
@@ -2159,11 +2372,11 @@ function renderChips() {
       ${p ? `<button class="icon-btn scope-x" data-project="" title="Alle Projekte zeigen" aria-label="Projektfilter aufheben"><span class="icon">close</span></button>` : ""}` : "";
   // „Neue Aufgabe“ nur dort, wo man mit Aufgaben arbeitet; die Ablage hat ihr eigenes Notizfeld.
   // Bei den Kontakten legt derselbe Knopf einen Kontakt an.
-  const tasky = TASK_VIEWS.includes(state.view), people = state.view === "contacts";
-  const label = people ? "Neuer Kontakt" : "Neue Aufgabe";
+  const tasky = TASK_VIEWS.includes(state.view), people = state.view === "contacts", diary = state.view === "journal";
+  const label = people ? "Neuer Kontakt" : diary ? "Heute schreiben" : "Neue Aufgabe";
   for (const b of document.querySelectorAll(".new-btn, .fab")) {
-    b.hidden = !tasky && !people;
-    b.querySelector(".icon").textContent = people ? "person_add" : "add";
+    b.hidden = !tasky && !people && !diary;
+    b.querySelector(".icon").textContent = people ? "person_add" : diary ? "edit_note" : "add";
     b.title = `${label} (N)`;
     b.setAttribute("aria-label", label);
     if (b.classList.contains("new-btn")) b.lastElementChild.textContent = label;
@@ -2607,7 +2820,7 @@ async function setDropsProject(ids, path, undoable = true) {
 
 const RENDERERS = {
   today: renderToday, plan: renderPlan, list: renderList, board: renderBoard,
-  calendar: renderCalendar, quests: renderQuests, review: renderReview, drops: renderDrops, contacts: renderContacts,
+  calendar: renderCalendar, quests: renderQuests, review: renderReview, drops: renderDrops, contacts: renderContacts, journal: renderJournal,
 };
 
 // Scrollposition von Zeitleiste und Wochenplan über Neuzeichnen hinweg behalten
@@ -2637,6 +2850,16 @@ function render() {
   if (!state.today) return;
   const tasks = visibleTasks();
   const main = document.getElementById("main");
+  document.body.classList.toggle("jr-writing", state.view === "journal" && jr.mode === "write");
+  if (state.view === "journal" && main.dataset.rendered === "journal" && jrEd()) {
+    // Im Journal wird gerade geschrieben: nur das Drumherum nachziehen, Text und Cursor bleiben
+    jrQuery();
+    jrPaint();
+    renderFocus();
+    refreshContactSheet();
+    if (document.getElementById("proj").open) renderProjects();
+    return;
+  }
   saveScroll(main);
   // Das Eingabefeld der Ablage überlebt das Neuzeichnen samt Fokus und Cursor
   const capture = document.getElementById("drop-text");
@@ -2647,6 +2870,7 @@ function render() {
   main.dataset.rendered = state.view;
   restoreScroll(main);
   if (state.view === "plan") afterPlanRender(main);
+  if (state.view === "journal") jrMount();
   const field = document.getElementById("drop-text");
   if (field) {
     field.value = state.dropDraft;
@@ -4066,6 +4290,38 @@ async function dropToken(action) {
   } catch {}
 }
 
+// Kontakte auf dem Handy: Die App ist das Adressbuch (CardDAV, nur lesend), WhatsApp und Signal lesen es vom Handy.
+async function davToken(action) {
+  try {
+    const res = await mutate(action === "off" ? "DELETE" : "POST", "/api/contacts/dav", null, action === "off" ? "Zugang fürs Handy entfernt" : null);
+    state.settings.dav_token = Boolean(res.token);
+    await openSettings();
+    if (!res.token) return;
+    document.getElementById("dav-token-out").innerHTML = `<div class="warn"><span class="icon">info</span><div>
+      Das Passwort ist nur jetzt sichtbar – gleich am Handy eintragen.<br>
+      Server: <code>${esc(res.server)}</code><br>Benutzername: <code>${esc(res.user)}</code><br>Passwort: <code>${esc(res.token)}</code>
+      <div class="set-row"><button type="button" class="btn text" data-copy="${esc(res.token)}"><span class="icon">content_copy</span>Passwort kopieren</button>
+        <button type="button" class="btn text" data-copy="${esc(res.url)}"><span class="icon">content_copy</span>Adresse kopieren</button></div></div></div>`;
+    document.getElementById("dav-token-out").scrollIntoView({ block: "nearest" });
+  } catch {}
+}
+
+function davSettingsSection() {
+  const on = state.settings.dav_token;
+  return `<section class="set-section">
+    <h4><span class="icon">contact_phone</span>Kontakte auf dem Handy</h4>
+    <p class="muted">Das Handy bindet deine Kontakte als Adressbuch ein; WhatsApp, Signal und die Telefon-App lesen sie von dort.
+      Nur lesend: Angelegt und geändert wird hier. Übertragen werden Name, Nummern, Adressen, Geburtstag, Firma und Tags –
+      deine Einträge über Menschen bleiben in der App.</p>
+    <p class="muted" style="margin-top:8px"><b>iPhone:</b> Einstellungen → Apps → Kontakte → Accounts → Account hinzufügen → Andere →
+      CardDAV-Account. <b>Android:</b> die App DAVx⁵, dort „Mit URL und Benutzername anmelden“.</p>
+    <div class="set-row"><span class="muted">${on ? "Zugang fürs Handy aktiv" : "Kein Zugang eingerichtet"}</span>
+      <span>${on ? `<button type="button" class="btn danger" data-dav-token="off">Entfernen</button>` : ""}
+        <button type="button" class="btn outlined" data-dav-token="new">${on ? "Neues Passwort" : "Passwort erstellen"}</button></span></div>
+    <div id="dav-token-out"></div>
+  </section>`;
+}
+
 function dropSettingsSection() {
   const s = state.settings;
   return `<section class="set-section">
@@ -4446,9 +4702,11 @@ function openContact(id) {
       </form>
       <div class="timeline" id="ct-timeline">${contactTimeline(c)}</div>
     </section>
+    <section class="sheet-sec" id="ct-journal" hidden></section>
     <div class="sheet-foot"><span class="meta" title="${esc(meta.join(" · "))}">${esc(meta.join(" · "))}</span></div>
   </div>`;
   showForm(body);
+  ctJournal(id);
 }
 
 /** Offenes Detailblatt nachziehen, wenn sich der Kontakt ändert – auch von außen, etwa durch Claude. */
@@ -5070,6 +5328,7 @@ async function openSettings(focus) {
     </section>
 
     ${dropSettingsSection()}
+    ${davSettingsSection()}
 
     <section class="set-section">
       <h4><span class="icon">notifications</span>Benachrichtigungen</h4>
@@ -5485,6 +5744,993 @@ document.addEventListener("contextmenu", (e) => { if (drag.active || drag.timer 
 // ETag "<version>-<datum>": die Version zählt jede Schreiboperation auf dem Server
 const etagVersion = (etag) => parseInt(String(etag).slice(1), 10) || 0;
 
+// --- Journal ----------------------------------------------------------------
+// Ein Eintrag je Tag: Text mit wenig Formatierung, darunter Fotos und die Menschen, um die es ging.
+// Der Text liegt als Markdown auf dem Server; geschrieben wird in einem Editor, der die Formatierung zeigt.
+// Zwei Ansichten: Schreiben (die Seite des Tages, sonst nichts) und Lesen (Kalender, Liste und der Eintrag, wie
+// er aussieht). Die Seite des Tages wird nicht mit jedem Neuzeichnen ersetzt, sonst wären Cursor und Tastatur weg:
+// render() baut nur das Gerüst, jrPaint() zieht alles um den Text herum nach.
+
+// Ungespeichertes bleibt auf dem Gerät liegen, bis der Server es hat – samt dem Stand, auf dem es aufbaut.
+// So geht nichts verloren, wenn die Verbindung weg ist, und ein alter Entwurf überschreibt nichts Neueres.
+const JR_DRAFT = "todo.jr.";
+const jrDraftGet = (day) => { try { const d = JSON.parse(store.get(JR_DRAFT + day)); return d && typeof d.t === "string" ? d : null; } catch { return null; } };
+const jrDraftSet = (day, text, base) => store.set(JR_DRAFT + day, JSON.stringify({ t: text, b: base ?? null }));
+const jr = {
+  day: null, entry: null, list: [], more: false, pages: 1, days: new Set(), counts: {}, q: "", mode: "write", keep: false, pane: "page", month: null, loaded: false,
+  dirty: false, saving: null, again: false, status: "", conflict: null, uploads: [], timer: null, draftTimer: null, listTimer: null, seq: 0,
+  lb: 0, pick: { q: "", hl: 0, rows: [] },
+};
+const jrEd = () => document.getElementById("jr-ed");
+const jrDayLabel = (iso) => { const d = parseDate(iso); return `${WD_LONG[weekdayIdx(iso)]}, ${d.getDate()}. ${MONTHS[d.getMonth()]}`; };
+const jrShort = (iso) => { const d = parseDate(iso); return `${d.getDate()}. ${MONTHS[d.getMonth()].slice(0, 3)}. ${d.getFullYear()}`; };
+
+// --- Markdown ↔ Editor ---
+
+function mdInline(s) {
+  const keep = [];
+  s = esc(s).replace(/\\([\\*_#>+\-.)])/g, (_, ch) => `\u0000${keep.push(ch) - 1}\u0000`);
+  s = s.replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, "<b>$1</b>").replace(/(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])/g, "<i>$1</i>")
+    .replace(/(?<![\w_])__(?=\S)(.+?)(?<=\S)__(?![\w_])/g, "<b>$1</b>").replace(/(?<![\w_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w_])/g, "<i>$1</i>");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => esc(keep[i]));
+}
+
+function mdToHtml(md) {
+  const out = [];
+  let para = [], list = null;
+  const endPara = () => { if (para.length) out.push(`<p>${para.map(mdInline).join("<br>")}</p>`); para = []; };
+  const endList = () => { if (list) out.push(`<${list.tag}>${list.items.map((x) => `<li>${mdInline(x) || "<br>"}</li>`).join("")}</${list.tag}>`); list = null; };
+  const item = (tag, text) => { endPara(); if (list?.tag !== tag) { endList(); list = { tag, items: [] }; } list.items.push(text); };
+  for (const raw of md.replace(/\r/g, "").split("\n")) {
+    const line = raw.trim();
+    let m;
+    if (!line) { endPara(); endList(); }
+    else if ((m = line.match(/^#{1,6}\s+(.*)$/))) { endPara(); endList(); out.push(`<h2>${mdInline(m[1])}</h2>`); }
+    else if ((m = line.match(/^>\s?(.*)$/))) { endPara(); endList(); out.push(`<blockquote>${mdInline(m[1]) || "<br>"}</blockquote>`); }
+    else if ((m = line.match(/^[-*+]\s+(.*)$/))) item("ul", m[1]);
+    else if ((m = line.match(/^\d{1,3}[.)]\s+(.*)$/))) item("ol", m[1]);
+    else { endList(); para.push(line); }
+  }
+  endPara(); endList();
+  return out.join("") || "<p><br></p>";
+}
+
+/** Fließtext eines Blocks als Markdown; Zeilenumbrüche bleiben als \n. */
+function mdFromInline(node) {
+  const runs = [];
+  (function walk(n, b, i) {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) { const t = c.data.replace(/\u00a0/g, " ").replace(/[\u200b\ufeff]/g, ""); if (t) runs.push({ t, b, i }); }
+      else if (c.nodeType !== 1) continue;
+      else if (c.tagName === "BR") runs.push({ t: "\n", b, i });
+      else walk(c, b || /^(B|STRONG)$/.test(c.tagName) || /^(bold|[6-9]00)$/.test(c.style.fontWeight), i || /^(I|EM)$/.test(c.tagName) || c.style.fontStyle === "italic");
+    }
+  })(node, false, false);
+  const merged = [];
+  for (const r of runs) { const last = merged.at(-1); if (last && last.b === r.b && last.i === r.i) last.t += r.t; else merged.push({ ...r }); }
+  const plain = (t) => t.replace(/([\\*_])/g, "\\$1");
+  let out = "";
+  for (const r of merged) {
+    const mark = r.b && r.i ? "***" : r.b ? "**" : r.i ? "*" : "";
+    // Die Zeichen müssen direkt am Wort sitzen, sonst liest Markdown sie nicht als Formatierung
+    out += r.t.split("\n").map((line) => { const m = line.match(/^(\s*)([\s\S]*?)(\s*)$/); return m[2] && mark ? m[1] + mark + plain(m[2]) + mark + m[3] : plain(line); }).join("\n");
+  }
+  return out.replace(/^\n+|\n+$/g, "").replace(/[ \t]+\n/g, "\n");
+}
+
+function mdFromEditor(root) {
+  const blocks = []; // [Art, Text]
+  let loose = null;
+  const push = (kind, text) => { if (text.trim()) blocks.push([kind, text]); };
+  const endLoose = () => { if (loose) push("p", para(mdFromInline(loose))); loose = null; };
+  // Was am Zeilenanfang wie eine Überschrift, Liste oder ein Zitat aussähe, bleibt Text
+  const para = (text) => text.split("\n").map((l) => l.replace(/^(\s*)(#{1,6}\s|>|[-+]\s)/, "$1\\$2").replace(/^(\s*\d{1,3})([.)]\s)/, "$1\\$2")).join("\n");
+  const one = (text) => text.replace(/\s*\n\s*/g, " ");
+  (function walk(parent) {
+    for (const n of parent.childNodes) {
+      const tag = n.nodeType === 1 ? n.tagName : "";
+      const nested = tag && n.querySelector("p, div, ul, ol, blockquote, h1, h2, h3, h4, h5, h6");
+      if (!/^(P|DIV|UL|OL|BLOCKQUOTE|H[1-6])$/.test(tag)) { if (n.nodeType === 1 || n.nodeType === 3) (loose ||= document.createElement("p")).append(n.cloneNode(true)); continue; }
+      endLoose();
+      if (tag[0] === "H") push("h", "## " + one(mdFromInline(n)));
+      else if (tag === "BLOCKQUOTE") push("q", (nested ? [...n.children].map(mdFromInline).join("\n") : mdFromInline(n)).split("\n").map((l) => "> " + l).join("\n"));
+      else if (tag === "UL" || tag === "OL") push("l", [...n.children].filter((li) => li.tagName === "LI" && li.textContent.trim()).map((li, k) => (tag === "UL" ? "- " : `${k + 1}. `) + one(mdFromInline(li))).join("\n"));
+      else if (nested) { walk(n); endLoose(); }
+      else push("p", para(mdFromInline(n)));
+    }
+  })(root);
+  endLoose();
+  // Zeilen eines Zitats gehören zusammen, alles andere trennt eine Leerzeile
+  return blocks.map(([kind, text], i) => (i ? (kind === "q" && blocks[i - 1][0] === "q" ? "\n" : "\n\n") : "") + text).join("");
+}
+
+const jrPlain = (md) => md.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+|\d{1,3}[.)]\s+)/gm, "").replace(/\\([\\*_#>+\-.)])|\*\*|__|(?<![\w\\])[*_]|[*_](?!\w)/g, "$1").replace(/\s+/g, " ").trim();
+
+// --- Cursor merken und setzen (als Zeichenabstand, übersteht Umbauten im Editor) ---
+
+function selOffsets(root) {
+  const sel = getSelection();
+  if (!sel.rangeCount || !root.contains(sel.anchorNode)) return null;
+  const r = sel.getRangeAt(0), pre = document.createRange();
+  pre.selectNodeContents(root);
+  pre.setEnd(r.startContainer, r.startOffset);
+  const start = pre.toString().length;
+  return [start, start + r.toString().length];
+}
+
+function setSel(root, at) {
+  const range = document.createRange(), walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const place = (offset, set) => {
+    walker.currentNode = root;
+    let left = offset, node, last = null;
+    while ((node = walker.nextNode())) { if (left <= node.data.length) return set(node, left); left -= node.data.length; last = node; }
+    last ? set(last, last.data.length) : set(root.querySelector("p, h2, blockquote, li") || root, 0);
+  };
+  place(at ? at[0] : 0, (n, o) => range.setStart(n, o));
+  place(at ? at[1] : 0, (n, o) => range.setEnd(n, o));
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function jrFocusEnd() {
+  const ed = jrEd();
+  if (!ed) return;
+  ed.focus();
+  const range = document.createRange();
+  range.selectNodeContents(ed);
+  range.collapse(false);
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+}
+
+// --- Editor ---
+
+/** Oberster Block, in dem der Cursor steht. */
+function jrBlock() {
+  const ed = jrEd(), sel = getSelection();
+  if (!ed || !sel.rangeCount || !ed.contains(sel.anchorNode)) return null;
+  let n = sel.anchorNode;
+  if (n === ed) return ed.children[Math.min(sel.anchorOffset, ed.children.length - 1)] || null;
+  while (n.parentNode !== ed) n = n.parentNode;
+  return n.nodeType === 1 ? n : null;
+}
+
+/** Hält den Aufbau einfach: oben nur Absätze, Überschriften, Zitate und Listen. */
+function jrTidy() {
+  const ed = jrEd();
+  if (!ed) return;
+  const at = document.activeElement === ed ? selOffsets(ed) : null;
+  let changed = false, run = null;
+  for (const n of [...ed.childNodes]) {
+    const tag = n.nodeType === 1 ? n.tagName : "";
+    if (/^(P|H2|BLOCKQUOTE|UL|OL)$/.test(tag)) {
+      run = null;
+      const only = n.children.length === 1 && /^(UL|OL)$/.test(n.firstElementChild.tagName) ? n.firstElementChild : null;
+      if (tag === "P" && only && n.textContent === only.textContent) { n.replaceWith(only); changed = true; }
+      continue;
+    }
+    if (/^(DIV|H[13-6])$/.test(tag)) {
+      const block = document.createElement(tag === "DIV" ? "p" : "h2");
+      block.append(...n.childNodes);
+      n.replaceWith(block);
+      run = null; changed = true;
+      continue;
+    }
+    if (n.nodeType === 3 && !n.data.trim() && !run) { n.remove(); continue; }
+    if (!run) { run = document.createElement("p"); n.before(run); }
+    run.append(n);
+    changed = true;
+  }
+  if (!ed.firstElementChild) { ed.innerHTML = "<p><br></p>"; changed = true; }
+  if (changed && at) setSel(ed, at);
+  jrPlaceholder();
+}
+
+function jrPlaceholder() {
+  const ed = jrEd();
+  if (ed) ed.classList.toggle("is-empty", !ed.textContent.trim() && ed.children.length <= 1 && !ed.querySelector("li, h2, blockquote"));
+}
+
+/** Liste ein, aus oder umstellen – von Hand, weil die Browser das je nach Cursorlage verschieden lösen. */
+function jrList(tag) {
+  const ed = jrEd();
+  ed.focus();
+  jrTidy();
+  const b = jrBlock();
+  if (!b) return;
+  if (b.tagName !== "UL" && b.tagName !== "OL") { // Absatz wird Listenpunkt; schließt an eine Liste direkt davor an
+    const at = selOffsets(b), li = document.createElement("li"), before = b.previousElementSibling;
+    li.append(...b.childNodes);
+    if (!li.firstChild) li.append(document.createElement("br"));
+    const list = before?.tagName === tag ? before : document.createElement(tag);
+    list.append(li);
+    list === before ? b.remove() : b.replaceWith(list);
+    setSel(li, at);
+  } else if (b.tagName !== tag) { // andere Art von Liste
+    const at = selOffsets(b), list = document.createElement(tag);
+    list.append(...b.childNodes);
+    b.replaceWith(list);
+    setSel(list, at);
+  } else { // der Punkt mit dem Cursor wird wieder ein Absatz, die Liste teilt sich dort
+    let li = getSelection().anchorNode;
+    while (li && li.parentNode !== b) li = li.parentNode;
+    if (!li) return;
+    const at = selOffsets(li), para = document.createElement("p"), rest = document.createElement(tag);
+    while (li.nextSibling) rest.append(li.nextSibling);
+    para.append(...li.childNodes);
+    if (!para.firstChild) para.append(document.createElement("br"));
+    li.remove();
+    b.after(para);
+    if (rest.firstElementChild) para.after(rest);
+    if (!b.firstElementChild) b.remove();
+    setSel(para, at);
+  }
+  jrChanged();
+}
+
+function jrSetBlock(tag) {
+  const ed = jrEd();
+  ed.focus();
+  jrTidy();
+  let b = jrBlock();
+  if (!b) return;
+  if (b.tagName === "UL" || b.tagName === "OL") { // erst aus der Liste heraus
+    jrList(b.tagName);
+    if (!(b = jrBlock())) return;
+  }
+  const at = selOffsets(b), block = document.createElement(b.tagName === tag ? "p" : tag);
+  block.append(...b.childNodes);
+  if (!block.firstChild) block.append(document.createElement("br"));
+  b.replaceWith(block);
+  setSel(block, at);
+  jrChanged();
+}
+
+function jrCommand(cmd) {
+  const ed = jrEd();
+  if (!ed || !jr.entry) return;
+  ed.focus();
+  if (cmd === "h2") jrSetBlock("H2");
+  else if (cmd === "quote") jrSetBlock("BLOCKQUOTE");
+  else if (cmd === "ul" || cmd === "ol") jrList(cmd.toUpperCase());
+  else { document.execCommand(cmd); jrChanged(); }
+  jrBarState();
+}
+
+function jrBarState() {
+  const bar = document.getElementById("jr-bar"), ed = jrEd();
+  if (!bar || !ed) return;
+  const inside = document.activeElement === ed, tag = inside ? jrBlock()?.tagName : "";
+  const on = { bold: inside && document.queryCommandState("bold"), italic: inside && document.queryCommandState("italic"),
+    h2: tag === "H2", ul: tag === "UL", ol: tag === "OL", quote: tag === "BLOCKQUOTE" };
+  for (const b of bar.querySelectorAll("[data-v]")) b.setAttribute("aria-pressed", Boolean(on[b.dataset.v]));
+}
+
+/** Enter und Rücktaste in Überschrift und Zitat: Der Browser macht das je nach Gerät verschieden. */
+function jrBeforeInput(e) {
+  const b = jrBlock(), sel = getSelection();
+  if (!b || !sel.isCollapsed) return;
+  if (b.tagName === "UL" || b.tagName === "OL") {
+    let li = sel.anchorNode;
+    while (li && li.parentNode !== b) li = li.parentNode;
+    const start = li && selOffsets(li)?.[0] === 0;
+    // Enter auf einem leeren Punkt und Rücktaste an seinem Anfang führen aus der Liste heraus
+    if (li && ((e.inputType === "insertParagraph" && !li.textContent.trim()) || (e.inputType === "deleteContentBackward" && start))) { e.preventDefault(); jrList(b.tagName); }
+    return;
+  }
+  if (b.tagName !== "H2" && b.tagName !== "BLOCKQUOTE") return;
+  const before = () => { const r = document.createRange(); r.selectNodeContents(b); r.setEnd(sel.anchorNode, sel.anchorOffset); return r.toString(); };
+  if (e.inputType === "deleteContentBackward" && !before()) { e.preventDefault(); return jrSetBlock(b.tagName); }
+  if (e.inputType !== "insertParagraph") return;
+  e.preventDefault();
+  if (!b.textContent.trim()) return jrSetBlock(b.tagName); // leere Zeile: zurück zum Absatz
+  const r = document.createRange();
+  r.selectNodeContents(b);
+  r.setStart(sel.anchorNode, sel.anchorOffset);
+  const next = document.createElement(b.tagName === "H2" ? "p" : "blockquote");
+  next.append(r.extractContents());
+  if (!next.textContent) next.innerHTML = "<br>";
+  if (!b.textContent) b.innerHTML = "<br>";
+  b.after(next);
+  setSel(next, [0, 0]);
+  jrChanged();
+}
+
+/** Wer Markdown gewohnt ist, tippt „# “, „- “, „1. “ oder „> “ am Zeilenanfang. */
+function jrShortcut() {
+  const b = jrBlock(), sel = getSelection();
+  if (!b || b.tagName !== "P" || !sel.isCollapsed) return;
+  const m = b.textContent.match(/^(#{1,3}|[-*+]|>|1[.)])[ \u00a0]$/);
+  if (!m) return;
+  b.innerHTML = "<br>";
+  setSel(b, [0, 0]);
+  if (m[1][0] === "#") jrSetBlock("H2");
+  else if (m[1] === ">") jrSetBlock("BLOCKQUOTE");
+  else jrList(m[1][0] === "1" ? "OL" : "UL");
+}
+
+function jrSetEditor(md) {
+  const ed = jrEd();
+  if (!ed) return;
+  ed.innerHTML = mdToHtml(md);
+  ed.classList.remove("loading");
+  ed.contentEditable = "true";
+  jrPlaceholder();
+}
+
+const jrText = () => { const ed = jrEd(); return ed && jr.entry ? mdFromEditor(ed) : jr.entry?.text ?? ""; };
+
+function jrChanged() {
+  if (!jr.entry) return;
+  jr.dirty = true;
+  jr.status = "edit";
+  clearTimeout(jr.timer);
+  jr.timer = setTimeout(jrSave, 1200);
+  clearTimeout(jr.draftTimer); // Sicherheitsnetz, falls die Verbindung weg ist oder der Tab zugeht
+  jr.draftTimer = setTimeout(() => { if (jr.dirty && jr.entry) jrDraftSet(jr.day, jrText(), jr.entry.updated_at); }, 400);
+  jrPlaceholder();
+  jrPaintStatus();
+}
+
+function jrMount() {
+  const ed = jrEd();
+  if (!ed || ed.dataset.on) return;
+  ed.dataset.on = "1";
+  try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch {}
+  ed.addEventListener("beforeinput", jrBeforeInput);
+  ed.addEventListener("input", () => { jrShortcut(); jrTidy(); jrChanged(); jrCaret(); });
+  ed.addEventListener("focus", () => { document.body.classList.add("jr-typing"); jrKeyboard(); jrBarState(); });
+  ed.addEventListener("blur", () => { document.body.classList.remove("jr-typing"); jrBarState(); if (jr.dirty) jrSave(); else jrPaint(); });
+  ed.addEventListener("keydown", (e) => { if (e.key === "Escape") ed.blur(); });
+  ed.addEventListener("paste", (e) => {
+    e.preventDefault();
+    const pics = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+    if (pics.length) return jrAddPhotos(pics);
+    document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+  });
+  ed.addEventListener("drop", (e) => {
+    e.preventDefault(); // nichts Formatiertes von außen hereinziehen
+    if (e.dataTransfer.files.length) return jrAddPhotos(e.dataTransfer.files);
+    const text = e.dataTransfer.getData("text/plain");
+    if (text) { ed.focus(); document.execCommand("insertText", false, text); }
+  });
+  // Die Leiste darf dem Text den Cursor nicht wegnehmen
+  document.getElementById("jr-bar").addEventListener("mousedown", (e) => e.preventDefault());
+  const page = ed.closest(".jr-page");
+  page.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); document.getElementById("jr-photos").classList.add("over"); } });
+  page.addEventListener("dragleave", (e) => { if (!page.contains(e.relatedTarget)) document.getElementById("jr-photos").classList.remove("over"); });
+  page.addEventListener("drop", (e) => {
+    document.getElementById("jr-photos").classList.remove("over");
+    if (e.defaultPrevented || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    jrAddPhotos(e.dataTransfer.files);
+  });
+  if (jr.entry && jr.entry.day === jr.day) { jrSetEditor(jr.entry.text); if (jr.mode === "write" && !narrow()) jrFocusEnd(); }
+  else jrOpen(jr.day, !narrow());
+  if (!jr.loaded || jr.q !== state.query.trim()) jrLoadList();
+  jrPaint();
+}
+
+/** Am Handy liegt die Tastatur über der Seite: Die Leiste rückt an ihre Oberkante. */
+function jrKeyboard() {
+  const vv = window.visualViewport;
+  document.body.style.setProperty("--kb", vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) + "px" : "0px");
+}
+window.visualViewport?.addEventListener("resize", jrKeyboard);
+window.visualViewport?.addEventListener("scroll", jrKeyboard);
+
+function jrCaret() { // der Cursor soll nicht hinter der Leiste verschwinden
+  if (!narrow()) return;
+  const sel = getSelection(), vv = window.visualViewport;
+  if (!sel.rangeCount || !vv) return;
+  const rect = sel.getRangeAt(0).getClientRects()[0] || jrBlock()?.getBoundingClientRect();
+  if (rect && rect.bottom > vv.offsetTop + vv.height - 64) scrollBy({ top: rect.bottom - (vv.offsetTop + vv.height - 64), behavior: "instant" });
+}
+
+document.addEventListener("selectionchange", () => { if (document.activeElement?.id === "jr-ed") jrBarState(); });
+
+// --- Laden und Speichern ---
+
+function jrTake(data) {
+  jr.entry = data;
+  jrPatchList(data);
+}
+
+/** Die Zeile des Tages in der Liste nachziehen, ohne neu zu laden. */
+function jrPatchList(e) {
+  const filled = Boolean(e.text.trim() || e.photos.length || e.people.length);
+  filled ? jr.days.add(e.day) : jr.days.delete(e.day);
+  const row = { day: e.day, excerpt: jrPlain(e.text.slice(0, 900)).slice(0, 220), photos: e.photos, people: e.people };
+  const at = jr.list.findIndex((x) => x.day === e.day);
+  if (!filled) { if (at >= 0) jr.list.splice(at, 1); }
+  else if (at >= 0) jr.list[at] = row;
+  else if (!jr.q && (!jr.more || !jr.list.length || e.day > jr.list.at(-1).day)) { jr.list.push(row); jr.list.sort((a, b) => (a.day < b.day ? 1 : -1)); }
+}
+
+async function jrOpen(day, focus = false) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(day || "") || day > state.today) day = state.today;
+  jrFlush();
+  Object.assign(jr, { day, month: day.slice(0, 7), entry: null, conflict: null, dirty: false, status: "", uploads: [] });
+  const ed = jrEd();
+  if (ed) { ed.innerHTML = ""; ed.classList.add("loading"); ed.classList.remove("is-empty"); ed.contentEditable = "false"; }
+  jrPaint();
+  try {
+    const data = await call("GET", `/api/journal/${day}`);
+    if (jr.day !== day) return;
+    jr.entry = data;
+    const draft = jrDraftGet(day), pending = draft && draft.t !== data.text;
+    jrSetEditor(pending ? draft.t : data.text);
+    if (pending) { // lag noch ungespeichert auf diesem Gerät
+      jr.dirty = true;
+      jr.status = "edit";
+      if (draft.b === data.updated_at) jr.timer = setTimeout(jrSave, 1200);
+      else jr.conflict = data; // inzwischen hat sich der Tag woanders geändert: nachfragen statt überschreiben
+    } else store.del(JR_DRAFT + day);
+    jrPaint();
+    if (focus && jr.mode === "write" && state.view === "journal" && !document.querySelector("dialog[open]")) jrFocusEnd();
+  } catch (err) {
+    if (jr.day === day) { jr.status = "load"; jrPaintStatus(); }
+  }
+}
+
+const jrPut = (day, body) => fetch(`/api/journal/${day}`, {
+  method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: body.text.length < 20000,
+});
+
+async function jrSave(force = false) {
+  clearTimeout(jr.timer);
+  if (!jr.dirty || !jr.entry || (jr.conflict && force !== true)) return;
+  if (jr.saving) { jr.again = true; return; }
+  const day = jr.day, text = jrText();
+  jr.dirty = false;
+  jr.status = "saving";
+  jrPaintStatus();
+  const mine = jr.saving = (async () => {
+    try {
+      const res = await jrPut(day, force === true ? { text } : { text, base: jr.entry.updated_at });
+      if (res.status === 401) { location.href = "/login"; return; }
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409) { if (jr.day === day) { jr.conflict = data.current; jr.dirty = true; jr.status = "edit"; } return; }
+      if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`);
+      if (jr.dirty && jr.day === day) jrDraftSet(day, jrText(), data.updated_at); // es wurde schon weitergeschrieben
+      else store.del(JR_DRAFT + day);
+      if (jr.day === day) { jrTake(data); jr.conflict = null; if (jr.status === "saving") jr.status = "saved"; }
+      else jrPatchList(data);
+    } catch (err) {
+      if (jr.day !== day) return;
+      jr.dirty = true;
+      jr.status = "error";
+      jr.timer = setTimeout(jrSave, 8000);
+    }
+  })();
+  await mine;
+  jrPaint();
+  jrSettled(mine);
+}
+
+function jrSettled(mine) {
+  if (jr.saving !== mine) return; // inzwischen läuft schon das nächste Speichern
+  jr.saving = null;
+  if (jr.again) { jr.again = false; if (jr.dirty) jrSave(); }
+}
+
+/** Vor dem Wechsel von Tag oder Ansicht: den Text sofort abschicken, ohne darauf zu warten. */
+function jrFlush() {
+  clearTimeout(jr.timer);
+  if (!jr.dirty || !jr.entry || jr.conflict) return;
+  const day = jr.day, text = jrText(), base = jr.entry.updated_at, running = jr.saving;
+  jr.dirty = false;
+  jr.entry.text = text;
+  jrDraftSet(day, text, base); // bleibt liegen, bis der Server bestätigt hat
+  const put = () => jrPut(day, running ? { text } : { text, base }).then(async (res) => {
+    if (!res.ok) return;
+    const data = await res.json();
+    if (jrDraftGet(day)?.t === text) store.del(JR_DRAFT + day);
+    // Wurde inzwischen weitergeschrieben, zählt nur der neue Stand als Grundlage fürs nächste Speichern
+    if (jr.day === day && jr.entry) jr.dirty ? Object.assign(jr.entry, { updated_at: data.updated_at, created_at: data.created_at }) : (jr.entry = data);
+    jrPatchList(data);
+    jrPaint();
+  }).catch(() => {});
+  const mine = jr.saving = (running || Promise.resolve()).then(put);
+  mine.then(() => jrSettled(mine));
+}
+
+/** Der Tag hat sich auf dem Server geändert (anderes Gerät) oder die Seite war länger im Hintergrund. */
+async function jrRefresh() {
+  if (state.view !== "journal" || !jr.entry || jr.saving) return;
+  const day = jr.day;
+  try {
+    const data = await call("GET", `/api/journal/${day}`);
+    if (jr.day !== day || jr.saving || !jr.entry) return;
+    if (jr.dirty) Object.assign(jr.entry, { photos: data.photos, people: data.people, dismissed: data.dismissed }); // der Text klärt sich beim Speichern
+    else { const other = data.updated_at !== jr.entry.updated_at && data.text !== jrText(); jr.entry = data; if (other) jrSetEditor(data.text); }
+    jrPaint();
+  } catch {}
+}
+
+function jrRemote(days) {
+  if (state.view !== "journal") { jr.loaded = false; if (days.includes(jr.day)) jr.entry = null; return; }
+  if (days.includes(jr.day)) jrRefresh();
+  if (jr.pages === 1) { clearTimeout(jr.listTimer); jr.listTimer = setTimeout(() => { if (!jr.saving) jrLoadList(); }, 600); }
+}
+
+async function jrLoadList(more = false) {
+  const seq = ++jr.seq, q = state.query.trim();
+  const before = more && jr.list.length ? jr.list.at(-1).day : "";
+  try {
+    const data = await call("GET", "/api/journal?" + new URLSearchParams({ ...(q && { q }), ...(before && { before }) }));
+    if (seq !== jr.seq) return;
+    jr.list = more ? [...jr.list, ...data.entries] : data.entries;
+    jr.pages = more ? jr.pages + 1 : 1;
+    jr.more = data.more;
+    jr.q = q;
+    if (data.days) { jr.days = new Set(data.days); jr.counts = data.counts; }
+    jr.loaded = true;
+    jrPaint();
+  } catch {}
+}
+
+async function jrDelete(btn) {
+  if (!armed(btn, "Wirklich löschen?")) return;
+  const day = jr.day;
+  clearTimeout(jr.timer);
+  jr.dirty = false;
+  store.del(JR_DRAFT + day);
+  try {
+    const data = await call("DELETE", `/api/journal/${day}`);
+    if (jr.day !== day) return;
+    jrTake(data);
+    jr.status = "";
+    jrSetEditor("");
+    jrPaint();
+    snackbar("Eintrag gelöscht");
+  } catch (err) { snackbar(err.message); }
+}
+
+// --- Fotos ---
+
+/** Schon am Gerät verkleinern: Ein Handyfoto ist dann in Sekunden oben statt in einer Minute. */
+async function jrShrink(file) {
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+    if (k === 1 && file.size < 1.2e6 && /jpe?g|png/.test(file.type)) { bmp.close(); return file; }
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.86));
+    return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+  } catch { return file; } // kann der Browser es nicht lesen, entscheidet der Server
+}
+
+async function jrAddPhotos(list) {
+  const day = jr.day;
+  if (!jr.entry) return;
+  const room = 24 - jr.entry.photos.length - jr.uploads.length;
+  let picked = [...list].filter((f) => f.size && (f.type.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name)));
+  if (!picked.length) return snackbar("Ins Journal kommen nur Bilder");
+  if (picked.length > room) { snackbar(room > 0 ? `Nur noch ${room} von 24 Fotos für diesen Tag` : "Höchstens 24 Fotos je Tag"); picked = picked.slice(0, Math.max(0, room)); }
+  const items = picked.map((file) => ({ file, url: URL.createObjectURL(file) }));
+  jr.uploads.push(...items);
+  jrPaint();
+  let failed = "";
+  for (let i = 0; i < items.length; i += 4) { // in kleinen Portionen: Die ersten Bilder sind schnell da
+    const part = items.slice(i, i + 4), form = new FormData();
+    for (const f of await Promise.all(part.map((it) => jrShrink(it.file)))) form.append("files", f, f.name);
+    try {
+      const data = await postForm(`/api/journal/${day}/photos`, form);
+      if (jr.day === day && jr.entry) jr.dirty ? Object.assign(jr.entry, { photos: data.photos, updated_at: jr.entry.updated_at ?? data.updated_at }) : jrTake(data);
+    } catch (err) { failed = err.message; }
+    for (const it of part) URL.revokeObjectURL(it.url);
+    jr.uploads = jr.uploads.filter((u) => !part.includes(u));
+    if (jr.day === day && jr.entry) { jrPatchList(jr.entry); jrPaint(); }
+  }
+  if (failed) snackbar(failed);
+}
+
+function jrPhotoHtml() {
+  const e = jr.entry, n = e.photos.length + jr.uploads.length;
+  if (!n) return "";
+  // Jedes Bild bekommt Breite nach seinem Seitenverhältnis: So füllt jede Zeile die Breite bei gleicher Höhe
+  const base = n <= 2 ? 240 : narrow() ? 96 : 150;
+  const tile = (ar, inner, cls = "", attrs = "") => { const r = Math.min(2.4, Math.max(0.56, ar)); return `<button type="button" class="jr-ph ${cls}" ${attrs} style="flex:${r} 1 ${Math.round(r * base)}px;aspect-ratio:${r}">${inner}</button>`; };
+  const tiles = e.photos.map((p, i) => tile(p.width / p.height, `<img src="/journal/photos/${p.id}${n <= 2 ? "" : "/thumb"}" alt="Foto ${i + 1}" loading="lazy">`, "", `data-jr="photo" data-v="${i}"`));
+  const ups = jr.uploads.map((u) => tile(1, `<img src="${u.url}" alt="">`, "up", "disabled"));
+  return `<div class="jr-photos ${n > 3 ? "many" : ""}" ${n === 1 ? `style="max-width:${Math.round(Math.max(0.56, (e.photos[0] ? e.photos[0].width / e.photos[0].height : 1)) * 460)}px"` : ""}>${tiles.join("")}${ups.join("")}</div>`;
+}
+
+function jrLightbox(i) {
+  const photos = jr.entry?.photos || [], dlg = document.getElementById("jr-lb");
+  if (!photos.length) return dlg.open && dlg.close();
+  jr.lb = (i + photos.length) % photos.length;
+  const many = photos.length > 1;
+  dlg.innerHTML = `<div class="lb-top"><span>${jrDayLabel(jr.day)}${many ? ` · ${jr.lb + 1} / ${photos.length}` : ""}</span>
+      ${jr.mode === "write" ? `<button type="button" class="icon-btn" data-jr="photo-delete" title="Foto löschen" aria-label="Foto löschen"><span class="icon">delete</span></button>` : ""}
+      <button type="button" class="icon-btn" data-jr="lb-close" title="Schließen (Esc)" aria-label="Schließen"><span class="icon">close</span></button></div>
+    <div class="lb-stage" data-jr="lb-close"><img src="/journal/photos/${photos[jr.lb].id}" alt="Foto ${jr.lb + 1}">
+      ${many ? `<button type="button" class="lb-nav prev" data-jr="lb" data-v="-1" aria-label="Vorheriges Foto"><span class="icon">chevron_left</span></button>
+        <button type="button" class="lb-nav next" data-jr="lb" data-v="1" aria-label="Nächstes Foto"><span class="icon">chevron_right</span></button>` : ""}</div>`;
+  if (!dlg.open) dlg.showModal();
+}
+
+async function jrPhotoDelete(btn) {
+  if (!armed(btn, "Löschen?")) return;
+  const day = jr.day, photo = jr.entry.photos[jr.lb];
+  try {
+    const data = await call("DELETE", `/api/journal/photos/${photo.id}`);
+    if (jr.day !== day) return;
+    jr.dirty ? (jr.entry.photos = data.photos) : jrTake(data);
+    jrPatchList(jr.entry);
+    jrPaint();
+    jrLightbox(Math.min(jr.lb, data.photos.length - 1));
+  } catch (err) { snackbar(err.message); }
+}
+
+// --- Menschen ---
+
+const jrNorm = (s) => (s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const jrWords = (s) => jrNorm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const JR_TITLES = ["herr", "herrn", "frau", "familie", "dr", "prof"];
+
+/** Wer kommt im Text vor? Liefert je erwähntem Namen die Kontakte, die gemeint sein könnten – die wahrscheinlichsten zuerst. */
+function jrMentions(text) {
+  const e = jr.entry, linked = new Set(e.people), dismissed = new Set(e.dismissed);
+  const toks = (text.match(/\p{L}[\p{L}\p{M}'’-]*/gu) || []).map((w) => ({ n: jrNorm(w.replace(/['’]s?$/, "")), cap: /^\p{Lu}/u.test(w) }));
+  if (!toks.length) return [];
+  const at = new Map();
+  const note = (key, i) => { at.has(key) ? at.get(key).push(i) : at.set(key, [i]); };
+  toks.forEach((t, i) => { note(t.n, i); if (t.n.length > 3 && t.n.endsWith("s")) note(t.n.slice(0, -1), i); }); // „Leas“ meint Lea
+  // Steht die Wortfolge im Text? Namen sind großgeschrieben, sonst träfe „mark“ jeden Mark.
+  const has = (words, cap = true) => (at.get(words[0]) || []).some((i) => (!cap || toks[i].cap)
+    && words.every((w, k) => toks[i + k] && (toks[i + k].n === w || toks[i + k].n === w + "s")));
+  const groups = new Map();
+  for (const c of state.contacts) {
+    if (dismissed.has(c.id)) continue;
+    const first = jrWords(c.first_name), last = jrWords(c.last_name), nick = jrWords(c.nickname);
+    let score = 0, key = "";
+    if (first.length && last.length && has([...first, ...last])) { score = 3; key = first.join(" "); }
+    else if (nick.join("").length > 2 && has(nick)) { score = 2; key = nick.join(" "); }
+    else if (first.join("").length > 2 && has(first)) { score = 1; key = first.join(" "); }
+    else if (last.join("").length > 2 && JR_TITLES.some((t) => has([t, ...last], false))) { score = 2; key = last.join(" "); }
+    else if (!first.length && !last.length) { // Firmen und Kontakte ohne Vor- und Nachnamen
+      const name = /[@\d]/.test(c.name) || c.name === "Ohne Namen" ? [] : jrWords(c.name);
+      if (name.join("").length > 3 && has(name)) { score = 2; key = name.join(" "); }
+    }
+    if (score) groups.has(key) ? groups.get(key).push({ c, score }) : groups.set(key, [{ c, score }]);
+  }
+  const weight = (c) => (jr.counts[c.id] || 0) * 2 + (c.favorite ? 3 : 0) + (c.notes?.length ? 1 : 0);
+  // Ist für einen Namen schon jemand verknüpft, ist die Frage beantwortet: keine Namensvettern mehr anbieten
+  return [...groups.values()].filter((found) => !found.some((x) => linked.has(x.c.id))).map((found) => {
+    const top = Math.max(...found.map((x) => x.score)); // steht der volle Name da, sind die Namensvettern nicht gemeint
+    return found.filter((x) => top < 3 || x.score === 3).map((x) => x.c).sort((a, b) => weight(b) - weight(a) || a.name.localeCompare(b.name));
+  }).sort((a, b) => weight(b[0]) - weight(a[0])).slice(0, 8);
+}
+
+function jrPeopleHtml() {
+  const e = jr.entry;
+  const linked = e.people.map(contactById).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  const chip = (c) => `<span class="jr-person"><button type="button" class="who" data-contact="${c.id}" title="Kontakt öffnen">${avatar(c, "sm")}<span>${esc(c.name)}</span></button>
+    <button type="button" class="x" data-jr="unlink" data-v="${c.id}" title="Entfernen" aria-label="${esc(c.name)} entfernen"><span class="icon">close</span></button></span>`;
+  // Heißen zwei gleich, steht dabei, woran man sie unterscheidet
+  const detail = (c) => c.relation || c.company || c.city || c.phones[0]?.value || c.emails[0]?.value || `Nr. ${c.id}`;
+  const offer = (c, i, all) => `<span class="jr-person sugg"><button type="button" class="who" data-jr="link" data-v="${c.id}" title="Mit diesem Tag verknüpfen"><span class="icon">add</span><span>${esc(c.name)}${all.some((x) => x !== c && x.name === c.name) ? `<small> · ${esc(detail(c))}</small>` : ""}</span></button>
+    <button type="button" class="x" data-jr="dismiss" data-v="${c.id}" title="Nicht gemeint" aria-label="${esc(c.name)} ist nicht gemeint"><span class="icon">close</span></button></span>`;
+  // Vorschläge erst, wenn gerade nicht getippt wird: Beim Schreiben soll nichts springen
+  const mentions = state.contacts.length ? jrMentions(jrEd()?.innerText || e.text) : [];
+  const offers = mentions.map((cands) => cands.length <= 3 ? cands.map(offer).join("")
+    : cands.slice(0, 2).map(offer).join("") + `<button type="button" class="chip" data-jr="pick" data-v="${esc(cands[0].first_name || cands[0].name)}">${cands.length - 2} weitere „${esc(cands[0].first_name || cands[0].name)}“</button>`).join("");
+  return `${linked.length ? `<div class="jr-people">${linked.map(chip).join("")}</div>` : ""}
+    ${offers ? `<p class="jr-hint"><span class="icon">auto_awesome</span>Im Text erwähnt – tippen zum Verknüpfen</p><div class="jr-people" id="jr-offers">${offers}</div>` : ""}`;
+}
+
+async function jrPerson(id, mode) {
+  const day = jr.day, e = jr.entry;
+  if (!e) return;
+  e.people = e.people.filter((x) => x !== id);
+  e.dismissed = e.dismissed.filter((x) => x !== id);
+  if (mode === "linked") e.people.push(id);
+  if (mode === "dismissed") e.dismissed.push(id);
+  if (mode === "linked") jr.counts[id] = (jr.counts[id] || 0) + 1;
+  jrPatchList(e);
+  jrPaint();
+  try {
+    const data = await call("POST", `/api/journal/${day}/people`, { contact_id: id, state: mode });
+    if (jr.day !== day) return;
+    Object.assign(jr.entry, { people: data.people, dismissed: data.dismissed, updated_at: jr.entry.updated_at ?? data.updated_at, created_at: data.created_at });
+  } catch (err) { snackbar(err.message); jrRefresh(); }
+}
+
+function jrPick(query = "") {
+  const dlg = document.getElementById("jr-pick");
+  jr.pick = { q: query, hl: 0, rows: [] };
+  dlg.innerHTML = `<label class="pp-search"><span class="icon">search</span>
+      <input id="jr-pick-q" placeholder="Wer kam an dem Tag vor?" autocomplete="off" enterkeyhint="done" aria-label="Kontakt suchen" value="${esc(query)}"></label>
+    <div class="pp-list" id="jr-pick-list"></div>`;
+  jrPickList();
+  if (!dlg.open) dlg.showModal();
+  document.getElementById("jr-pick-q").focus();
+}
+
+function jrPickList() {
+  const box = document.getElementById("jr-pick-list"), e = jr.entry;
+  if (!box || !e) return;
+  const words = jrWords(jr.pick.q), on = new Set(e.people);
+  const rows = state.contacts.filter((c) => { const hay = jrNorm(`${c.name} ${c.nickname || ""} ${c.company || ""}`); return words.every((w) => hay.includes(w)); })
+    .sort((a, b) => on.has(b.id) - on.has(a.id) || (jr.counts[b.id] || 0) - (jr.counts[a.id] || 0) || b.favorite - a.favorite || a.name.localeCompare(b.name)).slice(0, 40);
+  jr.pick.rows = rows;
+  jr.pick.hl = Math.min(jr.pick.hl, Math.max(0, rows.length - 1));
+  const name = jr.pick.q.trim();
+  box.innerHTML = rows.map((c, i) => `<div class="pp-row ${i === jr.pick.hl ? "hl" : ""}" role="option" aria-selected="${on.has(c.id)}" data-jr="pick-id" data-v="${c.id}">
+      ${avatar(c, "sm")}<span class="name">${esc(c.name)}${c.relation || c.company || c.city ? `<small>${esc(c.relation || c.company || c.city)}</small>` : ""}</span>
+      ${on.has(c.id) ? `<span class="icon">check</span>` : ""}</div>`).join("")
+    + (name && !rows.some((c) => jrNorm(c.name) === jrNorm(name)) ? `<div class="pp-row" data-jr="pick-new"><span class="icon">person_add</span><span class="name">„${esc(name)}“ als Kontakt anlegen</span></div>` : "")
+    || `<div class="jr-none">Noch keine Kontakte</div>`;
+}
+
+async function jrPickNew() {
+  const parts = jr.pick.q.trim().split(/\s+/);
+  try {
+    const c = await call("POST", "/api/contacts", { first_name: parts.length > 1 ? parts.slice(0, -1).join(" ") : parts[0], last_name: parts.length > 1 ? parts.at(-1) : "" });
+    if (!contactById(c.id)) state.contacts.push(c);
+    document.getElementById("jr-pick").close();
+    jrPerson(c.id, "linked");
+  } catch (err) { snackbar(err.message); }
+}
+
+// --- Zeichnen ---
+
+function renderJournal() {
+  // Wer das Journal aufmacht, landet auf der Seite von heute und kann losschreiben
+  if (!jr.keep || !jr.day) Object.assign(jr, { mode: "write", day: state.today, month: state.today.slice(0, 7), entry: jr.entry?.day === state.today ? jr.entry : null, conflict: null });
+  jr.keep = false;
+  const tool = (v, icon, label) => `<button type="button" data-jr="cmd" data-v="${v}" title="${label}" aria-label="${label}" aria-pressed="false"><span class="icon">${icon}</span></button>`;
+  return `<div class="wrap jr" id="jr" data-mode="${jr.mode}" data-pane="${jr.pane}">
+    <aside class="jr-side" id="jr-side"></aside>
+    <article class="jr-read" id="jr-read"></article>
+    <article class="jr-page">
+      <div class="jr-head" id="jr-head"></div>
+      <div id="jr-note"></div>
+      <div class="jr-bar" id="jr-bar" role="toolbar" aria-label="Formatierung">
+        ${tool("bold", "format_bold", "Fett (Strg+B)")}${tool("italic", "format_italic", "Kursiv (Strg+I)")}<span class="sep"></span>
+        ${tool("h2", "title", "Überschrift")}${tool("ul", "format_list_bulleted", "Liste")}${tool("ol", "format_list_numbered", "Nummerierte Liste")}${tool("quote", "format_quote", "Zitat")}
+        <button type="button" class="done" data-jr="done">Fertig</button>
+      </div>
+      <div class="jr-ed jr-prose loading" id="jr-ed" role="textbox" aria-multiline="true" aria-label="Eintrag" spellcheck="true" data-ph="Wie war dein Tag?"></div>
+      <div class="jr-box" id="jr-photos"></div>
+      <div class="jr-box" id="jr-people"></div>
+      <div class="jr-box" id="jr-echo" hidden></div>
+      <div class="jr-foot" id="jr-foot"></div>
+    </article></div>`;
+}
+
+function jrPaintStatus() {
+  const el = document.getElementById("jr-status");
+  if (!el) return;
+  const text = { edit: "", saving: "Speichert …", saved: "Gespeichert", error: "Nicht gespeichert – neuer Versuch gleich", load: "Konnte nicht laden" }[jr.status] ?? "";
+  el.textContent = jr.conflict ? "" : text;
+  el.classList.toggle("err", jr.status === "error" || jr.status === "load");
+}
+
+function jrSideHtml() {
+  // Monatsblatt: Punkte zeigen Tage mit Eintrag
+  const [y, m] = jr.month.split("-").map(Number), first = `${jr.month}-01`, days = new Date(y, m, 0).getDate();
+  let cells = WD_SHORT.map((w) => `<span class="wd">${w}</span>`).join("") + "<span></span>".repeat(weekdayIdx(first));
+  for (let d = 1; d <= days; d++) {
+    const iso = `${jr.month}-${pad2(d)}`;
+    cells += `<button type="button" data-jr="day" data-v="${iso}" class="${jr.days.has(iso) ? "has" : ""} ${iso === jr.day ? "sel" : ""} ${iso === state.today ? "now" : ""}" ${iso > state.today ? "disabled" : ""}
+      aria-label="${jrDayLabel(iso)}${jr.days.has(iso) ? ", mit Eintrag" : ""}">${d}</button>`;
+  }
+  const cal = `<div class="jr-cal"><div class="jr-cal-head"><b>${MONTHS[m - 1]} ${y}</b>
+      <button type="button" class="icon-btn" data-jr="month" data-v="-1" aria-label="Monat zurück"><span class="icon">chevron_left</span></button>
+      <button type="button" class="icon-btn" data-jr="month" data-v="1" aria-label="Monat vor" ${jr.month >= state.today.slice(0, 7) ? "disabled" : ""}><span class="icon">chevron_right</span></button></div>
+    <div class="jr-cal-grid">${cells}</div></div>`;
+  const item = (e) => {
+    const d = parseDate(e.day), who = e.people.map(contactById).filter(Boolean);
+    return `<button type="button" class="jr-item" data-jr="day" data-v="${e.day}" aria-current="${e.day === jr.day}">
+      <span class="jr-date"><b>${d.getDate()}</b><small>${WD_SHORT[weekdayIdx(e.day)]}</small></span>
+      <span class="jr-ex"><p>${esc(e.excerpt) || (e.photos.length ? `${e.photos.length} ${e.photos.length === 1 ? "Foto" : "Fotos"}` : "Ohne Text")}</p>
+        ${who.length || e.photos.length > 1 ? `<span class="jr-who">${who.slice(0, 4).map((c) => avatar(c, "xs")).join("")}${who.length > 4 ? `+${who.length - 4}` : ""}
+          ${e.photos.length > 1 ? `<span class="icon">image</span>${e.photos.length}` : ""}</span>` : ""}</span>
+      ${e.photos.length ? `<img src="/journal/photos/${e.photos[0].id}/thumb" alt="" loading="lazy">` : ""}</button>`;
+  };
+  let list = "", month = "";
+  for (const e of jr.list) {
+    if (e.day.slice(0, 7) !== month) { month = e.day.slice(0, 7); list += `<div class="jr-month">${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}</div>`; }
+    list += item(e);
+  }
+  if (!jr.list.length && jr.loaded) list = `<div class="jr-none">${jr.q ? "Kein Eintrag passt zu deiner Suche." : "Noch kein Eintrag. Schreib einfach los – gespeichert wird von selbst."}</div>`;
+  return (jr.q ? "" : cal) + `<div class="jr-list">${list}</div>${jr.more ? `<button type="button" class="btn text" data-jr="more">Ältere laden</button>` : ""}`;
+}
+
+/** Alles um den Text herum nachziehen; der Text selbst bleibt unberührt. */
+function jrPaint() {
+  const root = document.getElementById("jr");
+  if (!root) return;
+  if (jr.day > state.today) jr.day = state.today;
+  const read = jr.mode === "read", today = jr.day === state.today;
+  root.dataset.mode = jr.mode;
+  root.dataset.pane = jr.pane;
+  document.body.classList.toggle("jr-writing", !read);
+  for (const b of document.querySelectorAll(".new-btn, .fab")) b.hidden = !read && today; // „Heute schreiben“ – außer man tut es gerade
+  if (read) {
+    const side = document.getElementById("jr-side"), top = side.scrollTop;
+    side.innerHTML = jrSideHtml();
+    side.scrollTop = top;
+    document.getElementById("jr-read").innerHTML = jrReadHtml();
+    return;
+  }
+  const e = jr.entry, d = parseDate(jr.day), rel = daysBetween(state.today, jr.day);
+  const head = document.getElementById("jr-head");
+  if (head.dataset.key !== jr.day + state.today) {
+    head.dataset.key = jr.day + state.today;
+    head.innerHTML = `<button type="button" class="jr-title" data-jr="date" title="Anderen Tag wählen">
+        <small>${WD_LONG[weekdayIdx(jr.day)]} · ${rel === 0 ? "Heute" : rel === -1 ? "Gestern" : rel === -2 ? "Vorgestern" : d.getFullYear()}</small>
+        <b>${d.getDate()}. ${MONTHS[d.getMonth()]}</b>
+        <input type="date" id="jr-date" value="${jr.day}" max="${state.today}" tabindex="-1" aria-label="Tag wählen"></button>
+      ${today ? "" : `<button type="button" class="chip" data-jr="today">Heute</button>`}
+      <button type="button" class="icon-btn" data-jr="nav" data-v="-1" title="Tag davor" aria-label="Tag davor"><span class="icon">chevron_left</span></button>
+      <button type="button" class="icon-btn" data-jr="nav" data-v="1" title="Tag danach" aria-label="Tag danach" ${today ? "disabled" : ""}><span class="icon">chevron_right</span></button>
+      <button type="button" class="btn outlined jr-browse" data-jr="mode" data-v="read" title="Einträge durchblättern"><span class="icon">auto_stories</span><span>Durchblättern</span></button>`;
+  }
+  document.getElementById("jr-note").innerHTML = jr.conflict ? `<div class="jr-note"><span>Dieser Tag wurde inzwischen auf einem anderen Gerät geändert.</span>
+    <button type="button" class="btn text" data-jr="conflict" data-v="theirs">Andere Fassung laden</button>
+    <button type="button" class="btn text" data-jr="conflict" data-v="mine">Meine behalten</button></div>` : "";
+  const photos = document.getElementById("jr-photos"), people = document.getElementById("jr-people"), echo = document.getElementById("jr-echo"), foot = document.getElementById("jr-foot");
+  if (!e) { photos.innerHTML = people.innerHTML = foot.innerHTML = ""; echo.hidden = true; return; }
+  photos.innerHTML = jrPhotoHtml();
+  people.innerHTML = jrPeopleHtml();
+  echo.hidden = !e.echo.length;
+  echo.innerHTML = e.echo.length ? `<p class="jr-hint"><span class="icon">history</span>An diesem Tag</p>${jrEchoHtml(e)}` : "";
+  const words = (jrEd()?.innerText || "").split(/\s+/).filter(Boolean).length, exists = Boolean(e.created_at);
+  foot.innerHTML = `<label class="btn text" title="Fotos zu diesem Tag hinzufügen" tabindex="0"><span class="icon">add_photo_alternate</span>Fotos
+      <input id="jr-files" type="file" accept="image/*" multiple hidden></label>
+    <button type="button" class="btn text" data-jr="pick" data-v="" title="Menschen mit diesem Tag verknüpfen"><span class="icon">person_add</span>Menschen</button>
+    <span class="meta">${words ? `${words} ${words === 1 ? "Wort" : "Wörter"}` : ""}<span class="jr-status" id="jr-status" role="status"></span></span>
+    ${exists ? `<button type="button" class="icon-btn" data-jr="delete" title="Diesen Tag löschen – Text, Fotos und Verknüpfungen" aria-label="Diesen Tag löschen"><span class="icon">delete</span></button>` : ""}`;
+  jrPaintStatus();
+}
+
+const jrEchoHtml = (e) => `<div class="jr-echo">${e.echo.map((x) => {
+  const years = Number(e.day.slice(0, 4)) - Number(x.day.slice(0, 4));
+  return `<button type="button" class="jr-ref" data-jr="day" data-v="${x.day}"><b>Vor ${years === 1 ? "einem Jahr" : `${years} Jahren`}</b><span>${esc(x.excerpt) || "Fotos"}</span></button>`;
+}).join("")}</div>`;
+
+/** Der Eintrag zum Lesen: Datum, wer dabei war, die Fotos als Bildtafel, dann der Text. */
+function jrReadHtml() {
+  const e = jr.entry, d = parseDate(jr.day), rel = daysBetween(state.today, jr.day);
+  const days = [...jr.days].sort(), prev = days.filter((x) => x < jr.day).at(-1), next = days.find((x) => x > jr.day);
+  const step = (day, dir, label) => `<button type="button" class="icon-btn" ${day ? `data-jr="day" data-v="${day}"` : "disabled"} title="${label}" aria-label="${label}"><span class="icon">chevron_${dir}</span></button>`;
+  const top = `<div class="rd-top"><button type="button" class="icon-btn jr-back" data-jr="pane" data-v="list" title="Alle Einträge" aria-label="Alle Einträge"><span class="icon">arrow_back</span></button>
+      <span class="grow"></span>${step(prev, "left", "Älterer Eintrag")}${step(next, "right", "Neuerer Eintrag")}
+      <button type="button" class="btn outlined" data-jr="mode" data-v="write"><span class="icon">edit</span>${e && (e.created_at || jr.dirty) ? "Bearbeiten" : "Schreiben"}</button></div>`;
+  const title = `<div class="rd-title"><small>${WD_LONG[weekdayIdx(jr.day)]}${rel === 0 ? " · Heute" : rel === -1 ? " · Gestern" : ""}</small>
+      <h2>${d.getDate()}. ${MONTHS[d.getMonth()]} <span>${d.getFullYear()}</span></h2></div>`;
+  if (!e) return top + `<div class="rd-body">${title}</div>`;
+  const text = jr.dirty && jrEd() ? jrText() : e.text;
+  if (!text.trim() && !e.photos.length && !e.people.length) {
+    return top + `<div class="rd-body">${title}<div class="rd-empty"><span class="icon">menu_book</span><p>An diesem Tag gibt es noch keinen Eintrag.</p></div>
+      ${e.echo.length ? `<p class="jr-hint"><span class="icon">history</span>An diesem Tag</p>${jrEchoHtml(e)}` : ""}</div>`;
+  }
+  const who = e.people.map(contactById).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  const people = who.length ? `<div class="rd-people"><span class="lbl">Mit</span>${who.map((c) => `<button type="button" class="rd-person" data-contact="${c.id}" title="Kontakt öffnen">${avatar(c, "sm")}<span>${esc(c.name)}</span></button>`).join("")}</div>` : "";
+  // Bildtafel: ein großes Bild, die anderen daneben; mehr als fünf verbergen sich hinter „+ n“
+  const n = e.photos.length, shown = e.photos.slice(0, 5);
+  const one = n === 1 ? e.photos[0].width / e.photos[0].height : 0;
+  const gallery = n ? `<div class="rd-gallery n${Math.min(n, 5)}" ${one ? `style="aspect-ratio:${Math.max(0.7, Math.min(2.2, one))};max-width:${Math.round(Math.max(0.7, one) * 560)}px"` : ""}>${shown.map((p, i) =>
+    `<button type="button" data-jr="photo" data-v="${i}"><img src="/journal/photos/${p.id}${i === 0 || n <= 2 ? "" : "/thumb"}" alt="Foto ${i + 1}" loading="lazy">${i === 4 && n > 5 ? `<span class="more">+${n - 5}</span>` : ""}</button>`).join("")}</div>` : "";
+  return top + `<div class="rd-body">${title}${people}${gallery}
+    ${text.trim() ? `<div class="jr-prose rd-text">${mdToHtml(text)}</div>` : ""}
+    ${e.echo.length ? `<div class="rd-more"><p class="jr-hint"><span class="icon">history</span>An diesem Tag</p>${jrEchoHtml(e)}</div>` : ""}</div>`;
+}
+
+/** Zwischen Schreiben und Lesen wechseln. */
+function jrMode(mode) {
+  if (mode === "read") { jrEd()?.blur(); jr.month = jr.day.slice(0, 7); jr.pane = narrow() ? "list" : "page"; }
+  jr.mode = mode;
+  jrPaint();
+  scrollTo(0, 0);
+  if (mode === "write" && !narrow() && jr.entry) jrFocusEnd();
+}
+
+/** Aus dem Kontakt heraus: an welchen Tagen kam dieser Mensch im Journal vor? */
+async function ctJournal(id) {
+  try {
+    const data = await call("GET", `/api/journal?contact=${id}`), box = document.getElementById("ct-journal");
+    if (!box || Number(document.getElementById("contact-view")?.dataset.cid) !== id || !data.entries.length) return;
+    box.hidden = false;
+    box.innerHTML = `<h3><span class="icon">menu_book</span>Im Journal<span class="count">${data.entries.length}${data.more ? "+" : ""}</span></h3>`
+      + data.entries.slice(0, 6).map((e) => `<button type="button" class="jr-ref" data-jr="go" data-v="${e.day}"><b>${jrShort(e.day)}</b><span>${esc(e.excerpt) || "Fotos"}</span></button>`).join("");
+  } catch {}
+}
+
+/** Die Suche oben durchsucht hier das Journal. */
+function jrQuery() {
+  if (!jr.loaded || jr.q === state.query.trim()) return;
+  if (state.query.trim() && jr.mode === "write") { jrEd()?.blur(); jr.mode = "read"; } // Treffer stehen in der Liste
+  if (narrow()) jr.pane = "list";
+  clearTimeout(jr.listTimer);
+  jr.listTimer = setTimeout(() => jrLoadList(), 250);
+}
+
+function jrGo(day, focus = false, mode = "write") {
+  Object.assign(jr, { mode, pane: "page", keep: true });
+  if (state.view === "journal" && jrEd()) { jr.keep = false; return jrOpen(day, focus); }
+  Object.assign(jr, { day, month: day.slice(0, 7), entry: null });
+  setView("journal");
+}
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-jr]");
+  if (!el || el.disabled) return;
+  const v = el.dataset.v;
+  switch (el.dataset.jr) {
+    case "day": // aus Kalender, Liste oder „An diesem Tag“: zum Lesen öffnen
+      if (jr.mode === "write") jrEd()?.blur();
+      Object.assign(jr, { mode: "read", pane: "page" });
+      scrollTo(0, 0);
+      return v === jr.day && jr.entry ? jrPaint() : jrOpen(v);
+    case "nav": return jrOpen(addDays(jr.day, Number(v)), !narrow());
+    case "today": return jrGo(state.today, !narrow());
+    case "mode": return jrMode(v);
+    case "month": { const d = parseDate(`${jr.month}-01`); d.setMonth(d.getMonth() + Number(v)); jr.month = isoDate(d).slice(0, 7); return jrPaint(); }
+    case "date": { const input = document.getElementById("jr-date"); try { input.showPicker(); } catch { input.focus(); } return; }
+    case "pane": jr.pane = v; jrEd()?.blur(); jrPaint(); return scrollTo(0, 0);
+    case "more": return jrLoadList(true);
+    case "cmd": return jrCommand(v);
+    case "done": jrEd().blur(); return setTimeout(() => document.getElementById("jr-offers")?.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+    case "delete": return jrDelete(el);
+    case "edit": return jrMode("write");
+    case "conflict":
+      if (v === "mine") return jrSave(true);
+      clearTimeout(jr.timer);
+      store.del(JR_DRAFT + jr.day);
+      jr.dirty = false; jr.status = "";
+      jrTake(jr.conflict);
+      jr.conflict = null;
+      jrSetEditor(jr.entry.text);
+      return jrPaint();
+    case "photo": return jrLightbox(Number(v));
+    case "lb": return jrLightbox(jr.lb + Number(v));
+    case "lb-close": if (e.target === el || el.tagName === "BUTTON") document.getElementById("jr-lb").close(); return;
+    case "photo-delete": return jrPhotoDelete(el);
+    case "link": return jrPerson(Number(v), "linked");
+    case "dismiss": return jrPerson(Number(v), "dismissed");
+    case "unlink": return jrPerson(Number(v), "none");
+    case "pick": return jrPick(v);
+    case "pick-id": { const id = Number(v), was = jr.entry.people.includes(id); jrPerson(id, was ? "none" : "linked"); if (!was) return document.getElementById("jr-pick").close(); return jrPickList(); }
+    case "pick-new": return jrPickNew();
+    case "go": document.getElementById("dlg").close(); return jrGo(v, false, "read");
+  }
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.id === "jr-files") { jrAddPhotos(e.target.files); e.target.value = ""; }
+  if (e.target.id === "jr-date" && e.target.value) { e.target.blur(); jrOpen(e.target.value, !narrow()); }
+});
+document.addEventListener("input", (e) => { if (e.target.id === "jr-pick-q") { jr.pick.q = e.target.value; jr.pick.hl = 0; jrPickList(); } });
+document.getElementById("jr-pick").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+document.getElementById("jr-pick").addEventListener("keydown", (e) => {
+  const rows = jr.pick.rows;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); jr.pick.hl = (jr.pick.hl + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % Math.max(1, rows.length); jrPickList(); }
+  if (e.key === "Enter") { e.preventDefault(); const c = rows[jr.pick.hl]; if (c) { if (!jr.entry.people.includes(c.id)) jrPerson(c.id, "linked"); e.currentTarget.close(); } else if (jr.pick.q.trim()) jrPickNew(); }
+});
+{
+  const lb = document.getElementById("jr-lb");
+  let x0 = null;
+  lb.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") jrLightbox(jr.lb - 1); if (e.key === "ArrowRight") jrLightbox(jr.lb + 1); });
+  lb.addEventListener("touchstart", (e) => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  lb.addEventListener("touchend", (e) => {
+    const dx = x0 === null ? 0 : e.changedTouches[0].clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 60 && (jr.entry?.photos.length || 0) > 1 && window.visualViewport?.scale <= 1.01) jrLightbox(jr.lb + (dx < 0 ? 1 : -1));
+  });
+}
+window.addEventListener("pagehide", jrFlush);
+document.addEventListener("visibilitychange", () => { if (document.hidden) jrFlush(); else jrRefresh(); });
+
 async function load() {
   try {
     const res = await fetch("/api/tasks", { headers: state.etag ? { "If-None-Match": state.etag } : {}, cache: "no-store" });
@@ -5563,6 +6809,7 @@ function applyChanges(data) {
   if (data.settings) state.settings = data.settings;
   if (data.projects) state.projects = data.projects;
   state.etag = data.etag;
+  if (data.journal) jrRemote(data.journal);
   render();
 }
 
@@ -5689,6 +6936,7 @@ if (store.get("todo.nav") === "collapsed") document.body.classList.add("nav-coll
 
 function setView(view) {
   closeNav();
+  if (state.view === "journal" && view !== "journal") { jrFlush(); document.body.classList.remove("jr-typing"); } // der Editor verschwindet gleich
   state.view = VIEWS.includes(view) ? view : "today";
   store.set("todo.view", state.view);
   if (location.hash.slice(1) !== state.view) history.replaceState(null, "", "#" + state.view);
@@ -5700,7 +6948,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest(".drop a[href]")) return; // Links in Drops öffnen statt den Drop
   const el = e.target.closest(`[data-unattach], [data-file-delete], [data-drop], [data-drop-filter], [data-drop-tag], [data-drop-view], [data-df], [data-df-x], [data-df-clear], [data-df-open], [data-df-range], [data-nav-toggle], [data-drop-all-cat], [data-drop-all-tag], [data-drop-resort-all], [data-drop-more], [data-drop-archive-view],
     [data-drop-cats], [data-drop-resort], [data-cat-accept], [data-cat-reject], [data-cat-delete],
-    [data-drop-pin], [data-drop-task], [data-drop-archive], [data-drop-delete], [data-drop-token], [data-copy],
+    [data-drop-pin], [data-drop-task], [data-drop-archive], [data-drop-delete], [data-drop-token], [data-dav-token], [data-copy],
     [data-toggle], [data-view], [data-project], [data-close], [data-delete], [data-clear-date], [data-id], [data-day], [data-cal],
     [data-play], [data-plan-today], [data-focus-open], [data-focus-pick], [data-focus-close], [data-focus-done], [data-quest], [data-quest-tab],
     [data-quest-status], [data-delete-quest], [data-session], [data-delete-session], [data-log], [data-week], [data-cal-mode], [data-cal-show], [data-target],
@@ -5810,6 +7058,7 @@ document.addEventListener("click", (e) => {
   if (el.dataset.dropArchive) return submitDropEdit(el.closest("form"), { archived: !dropById(Number(el.dataset.dropArchive))?.archived });
   if (el.dataset.dropDelete !== undefined) return armed(el, "Wirklich löschen?") && deleteDropFromDialog(el);
   if (el.dataset.dropToken) return dropToken(el.dataset.dropToken);
+  if (el.dataset.davToken) return el.dataset.davToken === "off" && !armed(el, "Wirklich entfernen?") ? null : davToken(el.dataset.davToken);
   if (el.dataset.copy) return navigator.clipboard?.writeText(el.dataset.copy).then(() => snackbar("Kopiert"), () => snackbar("Kopieren nicht möglich"));
   if (el.dataset.dropSel) return toggleDropSel(Number(el.dataset.dropSel));
   if (el.dataset.selClear !== undefined) { state.dropSel.clear(); return render(); }
@@ -5844,7 +7093,7 @@ document.addEventListener("click", (e) => {
   if (el.dataset.copyCodes) {
     return navigator.clipboard?.writeText(el.dataset.copyCodes).then(() => snackbar("Codes kopiert"), () => snackbar("Kopieren nicht möglich"));
   }
-  if (el.dataset.compose !== undefined) return state.view === "contacts" ? openContactEdit(null) : openComposer();
+  if (el.dataset.compose !== undefined) return state.view === "contacts" ? openContactEdit(null) : state.view === "journal" ? jrGo(state.today, true) : openComposer();
   if (el.dataset.settings !== undefined) return openSettings(el.dataset.settings);
   if (el.dataset.example) { const f = el.closest("form"); f.text.value = el.dataset.example; return f.text.focus(); }
   if (el.dataset.manual !== undefined) return submitCompose(el.closest("form"), false);
@@ -5952,7 +7201,7 @@ document.getElementById("q").addEventListener("input", (e) => {
   render();
 });
 document.addEventListener("keydown", (e) => {
-  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || document.activeElement.isContentEditable;
   const inFocus = document.getElementById("focus").open;
   if (inFocus && e.key === " " && !typing && state.focusTask && !document.activeElement.matches("button")) {
     e.preventDefault();
@@ -5967,6 +7216,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "n" && !typing && !e.metaKey && !e.ctrlKey && !document.querySelector("dialog[open]")) {
     e.preventDefault();
     if (state.view === "contacts") return openContactEdit(null);
+    if (state.view === "journal") return jrGo(state.today, true);
     return state.view === "drops" && !state.dropArchive ? document.getElementById("drop-text")?.focus() : openComposer();
   }
   if (e.key === "Enter" && !typing && document.activeElement.matches?.("[data-drop]")) return openDrop(Number(document.activeElement.dataset.drop));

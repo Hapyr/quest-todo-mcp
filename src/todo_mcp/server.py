@@ -51,7 +51,7 @@ from starlette.responses import (
     StreamingResponse,
 )
 
-from . import contacts, drops, links
+from . import contacts, dav, drops, journal, links
 from .agent import CONTACT_FIELDS, SKILL_NAME, Agent, AgentError, skill_zip
 from .auth import KeyAuth
 from .db import (
@@ -121,6 +121,11 @@ Aufgaben zusätzlich in der Weboberfläche bearbeiten. Lies deshalb vor Änderun
 - Ablage: Was sich der Nutzer nur merken will („merk dir“, „leg ab“, ein Link, eine Idee, ein Buchtipp,
   ein Zitat), kommt per `add_drop` in die Ablage – wörtlich, ohne Umformulieren. Die App sortiert es
   selbst in Kategorien ein. Was zu erledigen ist, bleibt eine Aufgabe (`add_task`). Suchen mit `list_drops`.
+- Journal: ein Eintrag je Tag, in den Worten des Nutzers. „Schreib ins Journal …“ → `write_journal` (hängt an
+  den Tag an; nichts glätten, nichts dazuerfinden). Erwähnt er dabei Menschen aus seinen Kontakten, deren IDs
+  als contact_ids mitgeben (vorher `list_contacts`; bei mehreren Treffern nachfragen). „Was habe ich über …
+  geschrieben?“, „Wann war ich zuletzt …?“ → `list_journal`, den ganzen Text mit `get_journal`. Das Journal ist
+  privat: nur lesen, wenn der Nutzer danach fragt, und Inhalte nicht ungefragt in andere Antworten tragen.
 - Kontakte: Wissen über Menschen, die der Nutzer kennt. Feste Angaben (Name, Telefon, E-Mail, Geburtstag,
   Wohnort, Firma, Beziehung, Profile) stehen am Kontakt (`add_contact`/`update_contact`). Alles andere, was er
   über jemanden erzählt („Lisa zieht im März nach Hamburg“, „Tom verträgt keine Nüsse“), kommt per
@@ -242,6 +247,7 @@ def settings_payload() -> dict:
         "drop_hints": drops.hints(store),
         "drop_sorting": {"ready": agent.ready(), "error": sorter.error},
         "drop_token": bool(store.get_setting("drop_token_hash")),
+        "dav_token": bool(store.get_setting("dav_token_hash")),
     }
 
 
@@ -1101,6 +1107,100 @@ def keep_contacts_apart(
     mark_distinct(ids)
     return {"apart": ids}
 
+# --- Journal ---------------------------------------------------------------------------------
+
+def journal_day_arg(day: str | None) -> str:
+    day = check_date(day) if day else today().isoformat()
+    if date.fromisoformat(day) > today() + timedelta(days=1):
+        raise ToolError("Das Journal reicht nur bis heute")
+    return day
+
+
+def journal_for_claude(entry: dict, full: bool) -> dict:
+    names = {c["id"]: c["name"] for c in store.plain_contacts(entry["people"])} if entry["people"] else {}
+    out = {"day": entry["day"], "weekday": WEEKDAYS[date.fromisoformat(entry["day"]).weekday()]}
+    out["text" if full else "excerpt"] = entry["text"] if full else journal.excerpt(entry["text"])
+    if entry["people"]:
+        out["people"] = [{"contact_id": i, "name": names.get(i, "")} for i in entry["people"]]
+    if entry["photos"]:
+        out["photos"] = len(entry["photos"])
+    if full:
+        out.update(chars=len(entry["text"]), updated_at=entry["updated_at"])
+    return out
+
+
+@mcp.tool(title="Journal durchsuchen", annotations=READ)
+def list_journal(
+    search: Annotated[str | None, Field(description="Wörter, die alle im Text vorkommen müssen")] = None,
+    contact_id: Annotated[int | None, Field(description="Nur Tage, an denen dieser Kontakt verknüpft ist")] = None,
+    since: Annotated[str | None, Field(description="Ab diesem Tag, YYYY-MM-DD")] = None,
+    until: Annotated[str | None, Field(description="Bis zu diesem Tag, YYYY-MM-DD")] = None,
+    limit: int = 30,
+) -> dict:
+    """Journaleinträge des Nutzers, jüngster Tag zuerst, je mit Textanfang und verknüpften Menschen. Den ganzen
+    Text eines Tages liefert get_journal."""
+    words = (search or "").casefold().split()[:8]
+    match = (lambda text: all(w in text.casefold() for w in words)) if words else None
+    found = store.journal_range(check_date(since) if since else None, check_date(until) if until else None,
+                                max(1, min(limit, 200)), contact_id, match)
+    return {"count": len(found), "entries": [journal_for_claude(e, False) for e in found]}
+
+
+@mcp.tool(title="Journaleintrag lesen", annotations=READ)
+def get_journal(day: Annotated[str | None, Field(description="YYYY-MM-DD; ohne Angabe heute")] = None) -> dict:
+    """Der ganze Eintrag eines Tages: Text (Markdown), verknüpfte Menschen, Zahl der Fotos."""
+    day = journal_day_arg(day)
+    entry = store.journal_day(day)
+    if not entry:
+        return {"day": day, "exists": False}
+    return journal_for_claude(entry, True)
+
+
+@mcp.tool(title="Ins Journal schreiben", annotations=WRITE)
+def write_journal(
+    text: Annotated[str, Field(description="In den Worten des Nutzers. Markdown in kleinem Umfang: ## Überschrift, **fett**, *kursiv*, Listen mit - oder 1., Zitat mit >")],
+    day: Annotated[str | None, Field(description="YYYY-MM-DD; ohne Angabe heute")] = None,
+    mode: Annotated[Literal["append", "replace"], Field(description="append hängt an den Eintrag des Tages an (Normalfall); replace ersetzt ihn ganz")] = "append",
+    contact_ids: Annotated[list[int] | None, Field(description="Kontakte, die mit dem Tag verknüpft werden sollen")] = None,
+) -> dict:
+    """Schreibt in den Journaleintrag eines Tages – es gibt je Tag genau einen. Normalerweise anhängen; replace
+    nur, wenn der Nutzer den Eintrag ausdrücklich neu fassen will und der bisherige Text vorher gelesen wurde."""
+    day = journal_day_arg(day)
+    text = text.strip()
+    if not text:
+        raise ToolError("Kein Text")
+    old = store.journal_day(day)
+    if mode == "append" and old and old["text"].strip():
+        text = old["text"].rstrip() + "\n\n" + text
+    if len(text) > journal.MAX_TEXT:
+        raise ToolError("Der Eintrag dieses Tages wird damit zu lang")
+    for cid in contact_ids or []:
+        require_contact(cid)
+    store.save_journal(day, text, now_iso())
+    for cid in contact_ids or []:
+        store.set_journal_person(day, cid, True, now_iso())
+    return journal_for_claude(store.journal_day(day), True)
+
+
+@mcp.tool(title="Menschen im Journal verknüpfen", annotations=WRITE)
+def link_journal_people(
+    day: Annotated[str, Field(description="YYYY-MM-DD")],
+    add_ids: Annotated[list[int] | None, Field(description="Kontakte verknüpfen")] = None,
+    remove_ids: Annotated[list[int] | None, Field(description="Verknüpfung lösen")] = None,
+) -> dict:
+    """Verknüpft Kontakte mit einem Journaltag oder löst die Verknüpfung. Der Text bleibt, wie er ist."""
+    day = journal_day_arg(day)
+    if not store.journal_day(day):
+        raise ToolError(f"Am {day} gibt es keinen Journaleintrag")
+    for cid in add_ids or []:
+        require_contact(cid)
+    for cid in add_ids or []:
+        store.set_journal_person(day, cid, True, now_iso())
+    for cid in remove_ids or []:
+        store.set_journal_person(day, cid, None, now_iso())
+    entry = store.journal_day(day)
+    return journal_for_claude(entry, False) if entry else {"day": day, "exists": False}
+
 
 async def contact_suggestions(contact_id: int) -> dict:
     """KI-Vorschläge für einen Kontakt, geprüft und auf das reduziert, was wirklich neu ist."""
@@ -1174,10 +1274,11 @@ def client_ip(request: Request) -> str:
     return str(ipaddress.ip_network(f"{ip}/64", strict=False).network_address) if parsed.version == 6 else ip
 
 
-async def throttled(request: Request, check, message: str) -> str | None:
+async def throttled(request: Request, check, message: str, scope: str = "") -> str | None:
     """Führt eine Prüfung mit Bremse gegen Durchprobieren aus (10 Fehlversuche je IP in 15 Minuten).
-    Liefert eine Fehlermeldung oder None."""
-    ip, now = client_ip(request), time.time()
+    Liefert eine Fehlermeldung oder None. scope trennt die Zählung: Ein Handy mit veraltetem Passwort, das im
+    Hintergrund weiterfragt, sperrt so nicht die Anmeldung im Browser aus demselben WLAN."""
+    ip, now = scope + client_ip(request), time.time()
     recent = [t for t in _failed_logins.get(ip, []) if t > now - 900]
     if len(recent) >= 10:
         return "Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen."
@@ -2038,6 +2139,206 @@ async def api_contacts_distinct(request: Request) -> Response:
     return Response(status_code=204)
 
 
+# --- Journal --------------------------------------------------------------------------------
+
+def journal_payload(day: str) -> dict:
+    """Ein Tag, wie ihn die Oberfläche zeigt – auch wenn es noch keinen Eintrag gibt."""
+    entry = store.journal_day(day) or {"day": day, "text": "", "created_at": None, "updated_at": None,
+                                       "photos": [], "people": [], "dismissed": []}
+    return {**entry, "echo": [journal.summary(e) for e in store.journal_echo(day)]}
+
+
+def journal_date(request: Request) -> str:
+    day = check_date(request.path_params["day"])
+    if date.fromisoformat(day) > today() + timedelta(days=1):
+        raise ToolError("Das Journal reicht nur bis heute")
+    return day
+
+
+@mcp.custom_route("/api/journal", methods=["GET"])
+@signed_in
+async def api_journal(request: Request) -> Response:
+    """Liste, jüngster Tag zuerst: ?before=YYYY-MM-DD blättert, ?q= sucht im Text, ?contact= zeigt die Tage eines
+    Menschen. Dazu alle Tage mit Eintrag (für den Kalender) und wie oft jeder Kontakt vorkommt."""
+    params = request.query_params
+    try:
+        before = check_date(params["before"]) if params.get("before") else None
+        contact_id = int(params["contact"]) if params.get("contact") else None
+    except (ToolError, ValueError):
+        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    words = params.get("q", "").casefold().split()[:8]
+    match = (lambda text: all(w in text.casefold() for w in words)) if words else None
+    rows = await asyncio.to_thread(store.journal_page, before, journal.PAGE + 1, contact_id, match)
+    body = {"entries": [journal.summary(e) for e in rows[:journal.PAGE]], "more": len(rows) > journal.PAGE}
+    if not before:
+        body.update(days=store.journal_days(), counts=store.journal_people_counts())
+    return compressed(request, JSONResponse(body).body, "application/json", {"Cache-Control": "no-store"})
+
+
+@mcp.custom_route("/api/journal/{day:str}", methods=["GET"])
+@signed_in
+async def api_journal_day(request: Request) -> Response:
+    try:
+        return JSONResponse(journal_payload(journal_date(request)), headers={"Cache-Control": "no-store"})
+    except ToolError as e:
+        return tool_error(e)
+
+
+@mcp.custom_route("/api/journal/{day:str}", methods=["PUT", "DELETE"])
+@writes
+async def api_journal_save(request: Request) -> Response:
+    """PUT {"text": …, "base": updated_at beim Laden}: Hat sich der Tag seither woanders geändert, kommt 409 mit
+    dem aktuellen Stand statt einer überschriebenen Fassung; ohne base wird immer gespeichert."""
+    day = journal_date(request)
+    if request.method == "DELETE":
+        for photo in store.delete_journal(day):
+            files.remove(photo["stored"])
+        return JSONResponse(journal_payload(day))
+    body = await json_object(request)
+    text = body["text"]
+    if not isinstance(text, str) or (body.get("base") is not None and not isinstance(body["base"], str)):
+        raise TypeError("text")
+    text = text.replace("\r\n", "\n").replace("\x00", "").strip()
+    if len(text) > journal.MAX_TEXT:
+        raise ToolError(f"Der Eintrag ist zu lang (höchstens {journal.MAX_TEXT:,} Zeichen)".replace(",", "."))
+    current = store.journal_day(day)
+    if "base" in body and current and current["updated_at"] != body["base"] and current["text"] != text:
+        return JSONResponse({"error": "Der Tag wurde inzwischen woanders geändert", "current": journal_payload(day)}, status_code=409)
+    if not current or current["text"] != text:
+        store.save_journal(day, text, now_iso())
+    return JSONResponse(journal_payload(day))
+
+
+@mcp.custom_route("/api/journal/{day:str}/photos", methods=["POST"])
+@writes
+async def api_journal_photos(request: Request) -> Response:
+    day = journal_date(request)
+    uploaded = await save_uploads(await request.form())
+    try:
+        if not uploaded:
+            raise ToolError("Kein Foto dabei")
+        if any(f["kind"] != "image" for f in uploaded):
+            raise ToolError("Ins Journal kommen nur Bilder")
+        if store.journal_photo_count(day) + len(uploaded) > journal.MAX_PHOTOS:
+            raise ToolError(f"Höchstens {journal.MAX_PHOTOS} Fotos je Tag")
+    except ToolError:
+        discard(uploaded)
+        raise
+    store.add_journal_photos(day, uploaded, now_iso())
+    return JSONResponse(journal_payload(day))
+
+
+@mcp.custom_route("/journal/photos/{photo_id:int}", methods=["GET"])
+@mcp.custom_route("/journal/photos/{photo_id:int}/thumb", methods=["GET"])
+@signed_in
+async def journal_photo(request: Request) -> Response:
+    photo = store.journal_photo(request.path_params["photo_id"])
+    thumb = request.url.path.endswith("/thumb")
+    if photo is None or not (path := files.path(photo["stored"], thumb)).is_file():
+        return Response(status_code=404)
+    return FileResponse(path, media_type="image/jpeg" if thumb else photo["mime"], headers={
+        "Cache-Control": PRIVATE_FOREVER, "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+@mcp.custom_route("/api/journal/photos/{photo_id:int}", methods=["DELETE"])
+@writes
+async def api_journal_photo(request: Request) -> Response:
+    photo = store.delete_journal_photo(request.path_params["photo_id"])
+    if photo is None:
+        return JSONResponse({"error": "Foto existiert nicht"}, status_code=404)
+    files.remove(photo["stored"])
+    return JSONResponse(journal_payload(photo["day"]))
+
+
+@mcp.custom_route("/api/journal/{day:str}/people", methods=["POST"])
+@writes
+async def api_journal_people(request: Request) -> Response:
+    """{"contact_id": …, "state": "linked" | "dismissed" | "none"}"""
+    day = journal_date(request)
+    body = await json_object(request)
+    contact_id, state = body["contact_id"], {"linked": True, "dismissed": False, "none": None}[body["state"]]
+    if not isinstance(contact_id, int) or isinstance(contact_id, bool):
+        raise TypeError("contact_id")
+    if state is not None:
+        require_contact(contact_id)
+    store.set_journal_person(day, contact_id, state, now_iso())
+    return JSONResponse(journal_payload(day))
+
+
+# --- Kontakte auf dem Handy (CardDAV, nur lesend) -------------------------------------------
+# Das Handy meldet sich mit einem eigenen Passwort an, das nur die Kontakte lesen kann – ohne Einträge. Der
+# Zugangs-Key und die Zwei-Faktor-Anmeldung bleiben davon unberührt; Cookies gelten hier nicht.
+
+DAV_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # ohne l, i, o, 0, 1: lässt sich am Handy abtippen
+
+
+@mcp.custom_route("/api/contacts/dav", methods=["POST", "DELETE"])
+@writes
+async def api_dav_token(request: Request) -> Response:
+    """Passwort fürs Handy: wird nur einmal angezeigt, gespeichert ist nur sein Hash. Ein neues ersetzt das alte."""
+    token = None
+    if request.method == "POST":  # 20 Zeichen aus 31: knapp 100 Bit
+        token = "-".join("".join(secrets.choice(DAV_ALPHABET) for _ in range(5)) for _ in range(4))
+    store.set_setting("dav_token_hash", token_hash(token) if token else "")
+    store.touch_settings()
+    return JSONResponse({"token": token, "server": urlparse(PUBLIC_URL).netloc, "url": PUBLIC_URL + dav.HOME, "user": "kontakte"})
+
+
+async def dav_denied(request: Request) -> Response | None:
+    """Anmeldung per Benutzername und Passwort (Basic); der Benutzername ist gleichgültig. Eine Anfrage ohne
+    Anmeldung ist kein Fehlversuch: So tasten sich die Handys beim Einrichten vor."""
+    challenge = Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Kontakte", charset="UTF-8"', **dav.HEADERS})
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("basic "):
+        return challenge
+    try:
+        password = base64.b64decode(header[6:].strip(), validate=True).decode().partition(":")[2]
+    except ValueError:
+        password = ""
+    stored = store.get_setting("dav_token_hash") or ""
+    candidate = token_hash(password.strip().lower())
+    refused = await throttled(request, lambda: bool(stored) and hmac.compare_digest(candidate, stored), "abgelehnt", scope="dav:")
+    return challenge if refused else None
+
+
+def multistatus(pieces) -> Response:
+    if pieces is None:
+        return Response(status_code=404, headers=dav.HEADERS)
+    return StreamingResponse((p.encode() for p in pieces), status_code=207, media_type="application/xml; charset=utf-8", headers=dav.HEADERS)
+
+
+@mcp.custom_route("/.well-known/carddav", methods=["GET", "PROPFIND", "OPTIONS"])
+async def dav_well_known(request: Request) -> Response:
+    return RedirectResponse(dav.HOME, status_code=301)
+
+
+@mcp.custom_route("/", methods=["PROPFIND", "OPTIONS"])
+@mcp.custom_route("/dav/", methods=["OPTIONS", "GET", "HEAD", "PROPFIND", "REPORT", "PROPPATCH", "MKCOL", "PUT", "DELETE", "POST"])
+@mcp.custom_route("/dav/contacts/", methods=["OPTIONS", "GET", "HEAD", "PROPFIND", "REPORT", "PROPPATCH", "MKCOL", "PUT", "DELETE", "POST"])
+@mcp.custom_route("/dav/contacts/{name:str}", methods=["OPTIONS", "GET", "HEAD", "PROPFIND", "REPORT", "PROPPATCH", "PUT", "DELETE", "MOVE", "COPY"])
+async def dav_route(request: Request) -> Response:
+    """Das Adressbuch fürs Handy. Lesen mit Passwort; alles Schreibende wird abgelehnt."""
+    if request.method == "OPTIONS":
+        return Response(status_code=200, headers=dav.HEADERS)
+    if denied := await dav_denied(request):
+        return denied
+    path, host = request.url.path, urlparse(PUBLIC_URL).hostname or "localhost"
+    if request.method == "PROPFIND":
+        return multistatus(dav.propfind(store, path, request.headers.get("depth", "1")))
+    if request.method == "REPORT" and path == dav.BOOK:
+        pieces = dav.report(store, (await request.body()).decode(errors="replace"), host)
+        return multistatus(pieces) if pieces else Response(status_code=403, headers=dav.HEADERS)
+    if request.method in ("GET", "HEAD"):
+        card = dav.vcard(store, contact_id, host) if (contact_id := dav.card_id(path)) is not None else None
+        if card is None:
+            return Response(status_code=404, headers=dav.HEADERS)
+        headers = {"ETag": card[1], "Cache-Control": "private, no-cache"}
+        if request.headers.get("if-none-match") == card[1]:
+            return Response(status_code=304, headers=headers)
+        return Response(card[0], media_type="text/vcard; charset=utf-8", headers=headers)
+    return Response("Dieses Adressbuch ist nur lesbar.", status_code=403, headers=dav.HEADERS)
+
+
 @mcp.custom_route("/api/contacts/{contact_id:int}/suggest", methods=["POST"])
 @writes
 async def api_contact_suggest(request: Request) -> Response:
@@ -2170,6 +2471,7 @@ async def api_security_action(request: Request) -> Response:
     if action == "logout-all":
         auth.revoke_all()
         store.set_setting("drop_token_hash", "")  # auch Kurzbefehle verlieren den Zugang
+        store.set_setting("dav_token_hash", "")  # und das Adressbuch auf dem Handy
         store.touch_settings()
         live.close_all()
         return with_session(JSONResponse({"ok": True}))
@@ -2239,7 +2541,7 @@ app = mcp.streamable_http_app(
 
 MAX_BODY = 1_000_000  # Bytes; die größten echten Anfragen sind Beschreibungen mit wenigen KB
 MAX_UPLOAD = 60_000_000  # nur für Anhänge (bis zu 10 Dateien je Anfrage, je 25 MB nach Prüfung)
-UPLOAD_PATH = re.compile(r"/api/drops(/\d+/files)?")
+UPLOAD_PATH = re.compile(r"/api/drops(/\d+/files)?|/api/journal/[\d-]{10}/photos")
 MAX_IMPORT = 8_000_000  # ein Adressbuch als vCard; Fotos nimmt die Oberfläche vor dem Hochladen heraus
 
 SECURITY_HEADERS = {

@@ -5,6 +5,7 @@
 Läuft gegen eine eigene, leere Datenbank in einem Wegwerf-Ordner.
 """
 
+import base64
 import os
 import tempfile
 import unittest
@@ -15,7 +16,10 @@ _dir = tempfile.TemporaryDirectory()
 os.environ.update(TODO_ACCESS_KEY="k" * 32, TODO_DB_PATH=os.path.join(_dir.name, "test.db"),
                   TODO_FILE_DIR=os.path.join(_dir.name, "files"))
 
+from xml.etree import ElementTree
+
 from mcp.server.mcpserver.exceptions import ToolError
+from starlette.testclient import TestClient
 
 from todo_mcp import contacts
 from todo_mcp import server as s
@@ -427,6 +431,111 @@ class Apart(unittest.TestCase):
         s.delete_contacts([d])
         s.mark_distinct([a, c])
         self.assertEqual(s.distinct_pairs(), {frozenset((a, c))})  # Gelöschte fallen heraus
+
+
+class Phone(unittest.TestCase):
+    """CardDAV: das Adressbuch fürs Handy – nur lesend, eigenes Passwort, ohne die Einträge."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.web = TestClient(s.app, base_url="http://localhost:8000", follow_redirects=False)
+        cls.web.post("/login", data={"key": "k" * 32})
+
+    def setUp(self):
+        wipe()
+        s._failed_logins.clear()
+        self.token = self.web.post("/api/contacts/dav").json()["token"]
+        self.phone = TestClient(s.app, base_url="http://localhost:8000", follow_redirects=False)
+        self.auth = {"Authorization": "Basic " + base64.b64encode(f"kontakte:{self.token}".encode()).decode()}
+
+    def dav(self, method, path, body="", depth=None, auth=True):
+        headers = {**(self.auth if auth else {}), **({"Depth": depth} if depth else {})}
+        return self.phone.request(method, path, content=body, headers=headers)
+
+    def test_needs_its_own_password(self):
+        anon = self.dav("PROPFIND", "/dav/", auth=False)
+        self.assertEqual((anon.status_code, anon.headers["www-authenticate"][:5]), (401, "Basic"))
+        self.assertEqual(self.dav("OPTIONS", "/dav/", auth=False).headers["dav"], "1, 3, addressbook")
+        self.assertEqual(self.phone.request("PROPFIND", "/.well-known/carddav").headers["location"], "/dav/")
+        for bad in ("kontakte:falsch", "kontakte:" + "k" * 32, "kaputt"):  # auch der Zugangs-Key öffnet hier nichts
+            r = self.phone.request("PROPFIND", "/dav/", headers={"Authorization": "Basic " + base64.b64encode(bad.encode()).decode()})
+            self.assertEqual(r.status_code, 401)
+        self.assertEqual(self.phone.request("PROPFIND", "/dav/", headers={"Authorization": "Basic %%%"}).status_code, 401)
+        self.assertEqual(self.phone.request("PROPFIND", "/dav/", cookies=dict(self.web.cookies)).status_code, 401)  # das Cookie zählt nicht
+        self.assertEqual(self.dav("PROPFIND", "/dav/").status_code, 207)
+        # Das Passwort öffnet nur das Adressbuch, sonst nichts
+        self.assertEqual(self.phone.get("/api/tasks", headers=self.auth).status_code, 401)
+        # Ein neues Passwort ersetzt das alte, Entfernen sperrt ganz
+        fresh = self.web.post("/api/contacts/dav").json()["token"]
+        self.assertEqual(self.dav("PROPFIND", "/dav/").status_code, 401)
+        self.auth = {"Authorization": "Basic " + base64.b64encode(f"egal:{fresh.upper()}".encode()).decode()}  # Benutzername und Großschreibung sind gleichgültig
+        self.assertEqual(self.dav("PROPFIND", "/dav/").status_code, 207)
+        self.assertIsNone(self.web.delete("/api/contacts/dav").json()["token"])
+        self.assertEqual(self.dav("PROPFIND", "/dav/").status_code, 401)
+
+    def test_wrong_passwords_are_slowed_without_locking_the_browser(self):
+        with unittest.mock.patch.object(s.asyncio, "sleep", unittest.mock.AsyncMock()):
+            for _ in range(10):
+                self.assertEqual(self.phone.request("PROPFIND", "/dav/", headers={"Authorization": "Basic a2s6eA=="}).status_code, 401)
+        self.assertEqual(self.dav("PROPFIND", "/dav/").status_code, 401)  # jetzt hilft auch das richtige Passwort nicht
+        self.assertEqual(TestClient(s.app, base_url="http://localhost:8000", follow_redirects=False).post("/login", data={"key": "k" * 32}).status_code, 303)
+
+    def test_discovery_listing_and_cards(self):
+        lea = s.create_contact({"first_name": "Lea", "last_name": "Brandt & Söhne", "relation": "Freundin", "how_met": "Studium", "tags": ["studio"],
+                                "birthday": "1990-05-12", "phones": [{"label": "Mobil", "value": "0171 3920014"}], "emails": ["lea@studio.example"]}, "app")
+        s.create_contact_note(lea["id"], "Verträgt keine Nüsse", None, "app")
+        tom = s.create_contact({"first_name": "Tom"}, "app")
+        home = self.dav("PROPFIND", "/dav/", depth="0").text
+        self.assertIn("<c:addressbook-home-set><d:href>/dav/</d:href>", home)
+        self.assertIn("<d:current-user-principal><d:href>/dav/</d:href>", self.dav("PROPFIND", "/", depth="0").text)
+        self.assertIn("<c:addressbook/>", self.dav("PROPFIND", "/dav/", depth="1").text)
+        book = self.dav("PROPFIND", "/dav/contacts/", depth="1")
+        ElementTree.fromstring(book.text)  # gültiges XML
+        self.assertEqual(book.text.count("<d:response>"), 3)
+        self.assertNotIn(".vcf", self.dav("PROPFIND", "/dav/contacts/", depth="0").text)
+        ctag = lambda: self.dav("PROPFIND", "/dav/contacts/", depth="0").text.split("<cs:getctag>")[1].split("<")[0]
+        before = ctag()
+
+        got = self.dav("REPORT", "/dav/contacts/", f"""<c:addressbook-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data/></d:prop>
+            <d:href>/dav/contacts/{lea['id']}.vcf</d:href><d:href>/dav/contacts/999999.vcf</d:href><d:href>/api/tasks</d:href></c:addressbook-multiget>""")
+        self.assertEqual(got.status_code, 207)
+        tree = ElementTree.fromstring(got.text)
+        data = tree.find(".//{urn:ietf:params:xml:ns:carddav}address-data").text  # XML liest Zeilenenden als \n
+        self.assertIn("FN:Lea Brandt & Söhne\n", data)
+        self.assertIn(f"UID:kontakt-{lea['id']}@localhost", data)
+        for line in ("TEL;TYPE=CELL:0171 3920014", "EMAIL;TYPE=INTERNET:lea@studio.example", "BDAY:1990-05-12", "CATEGORIES:studio"):
+            self.assertIn(line, data)
+        for private in ("Nüsse", "Freundin", "Studium", "NOTE", "X-TODO"):  # das Wissen bleibt in der App
+            self.assertNotIn(private, data)
+        self.assertEqual(got.text.count("404 Not Found"), 2)
+        self.assertNotIn("Tom", got.text)
+        everyone = self.dav("REPORT", "/dav/contacts/", '<c:addressbook-query xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop xmlns:d="DAV:"><d:getetag/></d:prop></c:addressbook-query>')
+        self.assertEqual((everyone.text.count("<d:getetag>"), "BEGIN:VCARD" in everyone.text), (2, False))
+        self.assertEqual(self.dav("REPORT", "/dav/contacts/", '<d:sync-collection xmlns:d="DAV:"/>').status_code, 403)
+
+        card = self.dav("GET", f"/dav/contacts/{lea['id']}.vcf")
+        self.assertEqual((card.status_code, card.headers["content-type"], card.text), (200, "text/vcard; charset=utf-8", data.replace("\n", "\r\n")))
+        self.assertEqual(self.phone.get(f"/dav/contacts/{lea['id']}.vcf", headers={**self.auth, "If-None-Match": card.headers["etag"]}).status_code, 304)
+        self.assertEqual(self.dav("GET", "/dav/contacts/999999.vcf").status_code, 404)
+        self.assertEqual(self.dav("GET", "/dav/contacts/..%2f..%2fserver.py").status_code, 404)
+        # Änderungen sieht das Handy am ctag und am ETag; ein neuer Eintrag ist keine Änderung der Karte
+        s.create_contact_note(lea["id"], "Zieht um", None, "app")
+        self.assertEqual((self.dav("GET", f"/dav/contacts/{lea['id']}.vcf").headers["etag"], ctag()), (card.headers["etag"], before))
+        with unittest.mock.patch.object(s, "now_iso", lambda: "2031-01-01T10:00:00+01:00"):  # Änderungszeiten sind sekundengenau
+            s.update_contact(lea["id"], city="Hamburg")
+        self.assertNotEqual(self.dav("GET", f"/dav/contacts/{lea['id']}.vcf").headers["etag"], card.headers["etag"])
+        changed = ctag()
+        self.assertNotEqual(changed, before)
+        s.delete_contacts([tom["id"]])
+        self.assertNotEqual(ctag(), changed)
+
+    def test_read_only(self):
+        c = s.create_contact({"first_name": "Lea"}, "app")
+        for method, path in (("PUT", f"/dav/contacts/{c['id']}.vcf"), ("PUT", "/dav/contacts/neu.vcf"), ("DELETE", f"/dav/contacts/{c['id']}.vcf"),
+                             ("DELETE", "/dav/contacts/"), ("PROPPATCH", "/dav/contacts/"), ("MKCOL", "/dav/contacts/"), ("POST", "/dav/contacts/")):
+            self.assertEqual(self.dav(method, path, "BEGIN:VCARD\r\nFN:Fremd\r\nEND:VCARD\r\n").status_code, 403, (method, path))
+            self.assertEqual(self.dav(method, path, auth=False).status_code, 401)
+        self.assertEqual([x["name"] for x in s.store.all_contacts()], ["Lea"])
 
 
 class Suggestions(unittest.IsolatedAsyncioTestCase):

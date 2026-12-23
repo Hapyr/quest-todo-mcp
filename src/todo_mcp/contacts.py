@@ -717,9 +717,12 @@ def _adr(address: str | None, city: str | None) -> str | None:
     return ";".join(["", "", _escape(", ".join(lines)), _escape(city or ""), "", postal, ""])
 
 
-def _vcard(c: dict, tz) -> list[str]:
+def _vcard(c: dict, tz, uid: str | None = None) -> list[str]:
+    """Mit uid entsteht die Karte fürs Handy: nur feste Angaben, ohne Einträge, Beziehung und eigene Felder."""
     out = ["BEGIN:VCARD", "VERSION:3.0",
            "N:" + ";".join([_escape(c["last_name"]), _escape(c["first_name"]), "", "", ""]), "FN:" + _escape(c["name"])]
+    if uid:
+        out.append("UID:" + _escape(uid))
     items = 0
 
     def entry(prop: str, types: dict[str, str], base: list[str], e: dict) -> None:
@@ -759,6 +762,9 @@ def _vcard(c: dict, tz) -> list[str]:
             out.append(f"item{items}.X-ABLabel:{_escape(e['label'])}")
     if c["tags"]:
         out.append("CATEGORIES:" + ",".join(map(_escape, c["tags"])))
+    if uid:
+        out.append("END:VCARD")
+        return out
 
     # Lesbar für jedes Adressbuch: Beziehung, Kennenlernen und die Einträge mit Datum, neueste zuerst
     facts = [f"{label}: {c[key]}" for label, key in (("Beziehung", "relation"), ("Kennengelernt", "how_met")) if c.get(key)]
@@ -775,6 +781,11 @@ def _vcard(c: dict, tz) -> list[str]:
         out.append(f"X-TODO-NOTE:{n['noted_at']};{n['source']};{_escape(n['text'])}")
     out.append("END:VCARD")
     return out
+
+
+def phone_vcard(c: dict, uid: str) -> str:
+    """Eine Karte für das Adressbuch des Handys (CardDAV)."""
+    return "".join(_fold(line) + "\r\n" for line in _vcard(c, None, uid))
 
 
 def export_vcards(rows: list[dict], tz) -> str:

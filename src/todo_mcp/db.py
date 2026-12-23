@@ -168,6 +168,29 @@ CREATE TABLE IF NOT EXISTS contact_notes ( -- Wissen über eine Person: fortlauf
 );
 CREATE INDEX IF NOT EXISTS idx_contact_notes_contact ON contact_notes(contact_id);
 
+CREATE TABLE IF NOT EXISTS journal (      -- Journal: ein Eintrag je Tag
+    day        TEXT PRIMARY KEY,          -- YYYY-MM-DD
+    text       TEXT NOT NULL DEFAULT '',  -- Markdown in kleinem Umfang
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS journal_photos ( -- Fotos eines Tages, in der Reihenfolge des Hochladens
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    day        TEXT NOT NULL,
+    stored     TEXT NOT NULL,             -- zufälliger Dateiname im Ablageordner
+    mime       TEXT NOT NULL,
+    width      INTEGER NOT NULL,
+    height     INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_journal_photos_day ON journal_photos(day);
+CREATE TABLE IF NOT EXISTS journal_people ( -- Journal ↔ Kontakte: wer an dem Tag vorkam
+    day        TEXT NOT NULL,
+    contact_id INTEGER NOT NULL,
+    linked     INTEGER NOT NULL DEFAULT 1, -- 0 = Vorschlag abgelehnt: für diesen Tag nicht wieder vorschlagen
+    PRIMARY KEY (day, contact_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_journal_people_contact ON journal_people(contact_id);
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value INTEGER NOT NULL
@@ -274,7 +297,7 @@ class Store:
 
     def _changed(self, kind: str, *ids: int | None) -> None:
         """Version hochzählen und Beobachter informieren. kind: tasks, quests, sessions, drops, contacts, projects
-        oder settings."""
+        settings oder journal (dort ist die ID der Tag)."""
         self._bump()
         for listener in self.listeners:
             for ident in ids:
@@ -656,15 +679,7 @@ class Store:
 
     def _contacts(self, rows: list[sqlite3.Row]) -> list[dict]:
         """Zeilen mit ihren Wissens-Einträgen (neueste zuerst) und dem Anzeigenamen."""
-        out = []
-        for r in rows:
-            c = dict(r)
-            for key in self.CONTACT_LISTS:
-                c[key] = json.loads(c[key])
-            c["favorite"] = bool(c["favorite"])
-            c["name"] = contact_name(c)
-            c["notes"] = []
-            out.append(c)
+        out = [self._contact(r) for r in rows]
         if out:
             by_id = {c["id"]: c for c in out}
             marks = ", ".join("?" for _ in by_id) if len(by_id) < 500 else None
@@ -673,6 +688,31 @@ class Store:
             for n in self._q(sql, list(by_id) if marks else []):
                 if n["contact_id"] in by_id:
                     by_id[n["contact_id"]]["notes"].append(dict(n))
+        return out
+
+    def _contact(self, row: sqlite3.Row) -> dict:
+        c = dict(row)
+        for key in self.CONTACT_LISTS:
+            c[key] = json.loads(c[key])
+        c["favorite"] = bool(c["favorite"])
+        c["name"] = contact_name(c)
+        c["notes"] = []
+        return c
+
+    def plain_contacts(self, ids: list[int]) -> list[dict]:
+        """Kontakte ohne ihre Einträge, in der Reihenfolge der IDs – für das Adressbuch auf dem Handy."""
+        marks = ", ".join("?" for _ in ids)
+        return [self._contact(r) for r in self._q(f"SELECT * FROM contacts WHERE id IN ({marks}) ORDER BY id", ids)] if ids else []
+
+    def contact_stamps(self, ids: list[int] | None = None) -> list[tuple[int, str]]:
+        """(ID, letzte Änderung) aller oder der genannten Kontakte: Daran erkennt das Handy, was es neu holen muss."""
+        if ids is None:
+            return [(r["id"], r["updated_at"]) for r in self._q("SELECT id, updated_at FROM contacts ORDER BY id")]
+        out = []
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            out += [(r["id"], r["updated_at"]) for r in
+                    self._q(f"SELECT id, updated_at FROM contacts WHERE id IN ({', '.join('?' for _ in part)}) ORDER BY id", part)]
         return out
 
     def get_contact(self, contact_id: int) -> dict | None:
@@ -729,6 +769,9 @@ class Store:
     def delete_contact(self, contact_id: int) -> bool:
         """Löscht den Kontakt samt allem, was über ihn festgehalten wurde."""
         self._x("DELETE FROM contact_notes WHERE contact_id = ?", (contact_id,))
+        self._x("DELETE FROM journal_people WHERE contact_id = ?", (contact_id,))
+        self._x("""DELETE FROM journal WHERE TRIM(text) = '' AND NOT EXISTS (SELECT 1 FROM journal_photos WHERE day = journal.day)
+                   AND NOT EXISTS (SELECT 1 FROM journal_people WHERE day = journal.day AND linked = 1)""")
         deleted = self._x("DELETE FROM contacts WHERE id = ?", (contact_id,)).rowcount > 0
         self._changed("contacts", contact_id)
         return deleted
@@ -750,6 +793,12 @@ class Store:
                         SELECT 1 FROM contact_notes k WHERE k.contact_id = ? AND k.text = contact_notes.text AND k.noted_at = contact_notes.noted_at)""",
                     [keep_id, *other_ids, keep_id])
                 self._conn.execute(f"DELETE FROM contact_notes WHERE contact_id IN ({marks})", other_ids)
+                # Im Journal steht danach der Kontakt, der bleibt; ein bestätigter Eintrag schlägt einen abgelehnten
+                self._conn.execute(
+                    f"""INSERT INTO journal_people (day, contact_id, linked)
+                        SELECT day, ?, MAX(linked) FROM journal_people WHERE contact_id IN ({marks}) GROUP BY day
+                        ON CONFLICT (day, contact_id) DO UPDATE SET linked = MAX(linked, excluded.linked)""", [keep_id, *other_ids])
+                self._conn.execute(f"DELETE FROM journal_people WHERE contact_id IN ({marks})", other_ids)
                 self._conn.execute(f"DELETE FROM contacts WHERE id IN ({marks})", other_ids)
                 self._conn.execute("COMMIT")
             except Exception:
@@ -786,6 +835,140 @@ class Store:
             self._x("DELETE FROM contact_notes WHERE id = ?", (note_id,))
             self._changed("contacts", note["contact_id"])
         return note
+
+    # --- Journal ----------------------------------------------------------
+
+    def _journal(self, rows: list[sqlite3.Row]) -> list[dict]:
+        """Einträge samt Fotos und Menschen; für Tage ohne Zeile in journal gibt es nichts."""
+        out = [{**dict(r), "photos": [], "people": [], "dismissed": []} for r in rows]
+        by_day = {e["day"]: e for e in out}
+        days = list(by_day)
+        for i in range(0, len(days), 500):
+            part = days[i:i + 500]
+            marks = ", ".join("?" for _ in part)
+            for p in self._q(f"SELECT id, day, width, height FROM journal_photos WHERE day IN ({marks}) ORDER BY id", part):
+                by_day[p["day"]]["photos"].append({"id": p["id"], "width": p["width"], "height": p["height"]})
+            for p in self._q(f"SELECT day, contact_id, linked FROM journal_people WHERE day IN ({marks}) ORDER BY contact_id", part):
+                by_day[p["day"]]["people" if p["linked"] else "dismissed"].append(p["contact_id"])
+        return out
+
+    def journal_day(self, day: str) -> dict | None:
+        found = self._journal(self._q("SELECT * FROM journal WHERE day = ?", (day,)))
+        return found[0] if found else None
+
+    def journal_page(self, before: str | None, limit: int, contact_id: int | None = None, match=None) -> list[dict]:
+        """Einträge absteigend nach Tag, älter als before. match(text) filtert für die Suche – geprüft wird Zeile
+        für Zeile, damit nie das ganze Journal im Speicher liegt."""
+        where, params = [], []
+        if before:
+            where.append("day < ?")
+            params.append(before)
+        if contact_id is not None:
+            where.append("day IN (SELECT day FROM journal_people WHERE contact_id = ? AND linked = 1)")
+            params.append(contact_id)
+        tail = (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY day DESC"
+        if match is None:  # für die Liste reicht der Textanfang
+            return self._journal(self._q(f"SELECT day, substr(text, 1, 900) AS text, created_at, updated_at FROM journal{tail} LIMIT ?", [*params, limit]))
+        sql = "SELECT * FROM journal" + tail
+        rows = []
+        with self._lock:
+            for r in self._conn.execute(sql, params):
+                if match(r["text"]):
+                    rows.append(r)
+                    if len(rows) >= limit:
+                        break
+        return self._journal(rows)
+
+    def journal_echo(self, day: str) -> list[dict]:
+        """Derselbe Kalendertag in anderen Jahren, jüngster zuerst."""
+        return self._journal(self._q("""SELECT day, substr(text, 1, 900) AS text, created_at, updated_at FROM journal
+                                        WHERE day LIKE ? AND day < ? ORDER BY day DESC LIMIT 5""", ("%" + day[4:], day)))
+
+    def journal_days(self) -> list[str]:
+        return [r["day"] for r in self._q("SELECT day FROM journal ORDER BY day")]
+
+    def journal_people_counts(self) -> dict[int, int]:
+        """Wie oft jeder Kontakt im Journal verknüpft ist – wer oft vorkommt, wird eher vorgeschlagen."""
+        return {r["contact_id"]: r["n"] for r in
+                self._q("SELECT contact_id, COUNT(*) AS n FROM journal_people WHERE linked = 1 GROUP BY contact_id")}
+
+    def _journal_touch(self, day: str, now: str) -> None:
+        self._x("INSERT INTO journal (day, text, created_at, updated_at) VALUES (?, '', ?, ?) ON CONFLICT (day) DO NOTHING", (day, now, now))
+
+    def _journal_tidy(self, day: str) -> None:
+        """Ein Tag ohne Text, Fotos und Menschen ist kein Eintrag."""
+        self._x("""DELETE FROM journal WHERE day = ? AND TRIM(text) = ''
+                   AND NOT EXISTS (SELECT 1 FROM journal_photos WHERE day = journal.day)
+                   AND NOT EXISTS (SELECT 1 FROM journal_people WHERE day = journal.day AND linked = 1)""", (day,))
+        self._x("DELETE FROM journal_people WHERE day = ? AND NOT EXISTS (SELECT 1 FROM journal WHERE day = ?)", (day, day))
+        self._changed("journal", day)
+
+    def save_journal(self, day: str, text: str, now: str) -> None:
+        self._journal_touch(day, now)
+        self._x("UPDATE journal SET text = ?, updated_at = ? WHERE day = ?", (text, now, day))
+        self._journal_tidy(day)
+
+    def add_journal_photos(self, day: str, photos: list[dict], now: str) -> None:
+        self._journal_touch(day, now)
+        for p in photos:
+            self._x("INSERT INTO journal_photos (day, stored, mime, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (day, p["stored"], p["mime"], p["width"], p["height"], now))
+        self._changed("journal", day)
+
+    def journal_photo(self, photo_id: int) -> dict | None:
+        rows = self._q("SELECT * FROM journal_photos WHERE id = ?", (photo_id,))
+        return dict(rows[0]) if rows else None
+
+    def journal_photo_count(self, day: str) -> int:
+        return self._q("SELECT COUNT(*) AS n FROM journal_photos WHERE day = ?", (day,))[0]["n"]
+
+    def delete_journal_photo(self, photo_id: int) -> dict | None:
+        """Liefert die gelöschte Zeile, damit die Datei auf der Platte mit weg kann."""
+        photo = self.journal_photo(photo_id)
+        if photo:
+            self._x("DELETE FROM journal_photos WHERE id = ?", (photo_id,))
+            self._journal_tidy(photo["day"])
+        return photo
+
+    def set_journal_person(self, day: str, contact_id: int, linked: bool | None, now: str) -> None:
+        """linked: True = verknüpft, False = Vorschlag abgelehnt, None = weder noch."""
+        if linked is None:
+            self._x("DELETE FROM journal_people WHERE day = ? AND contact_id = ?", (day, contact_id))
+        else:
+            if linked:
+                self._journal_touch(day, now)
+            elif not self._q("SELECT 1 FROM journal WHERE day = ?", (day,)):
+                return  # an einem Tag ohne Eintrag gibt es nichts abzulehnen
+            self._x("""INSERT INTO journal_people (day, contact_id, linked) VALUES (?, ?, ?)
+                       ON CONFLICT (day, contact_id) DO UPDATE SET linked = excluded.linked""", (day, contact_id, int(linked)))
+        self._journal_tidy(day)
+
+    def journal_range(self, since: str | None, until: str | None, limit: int, contact_id: int | None = None, match=None) -> list[dict]:
+        """Wie journal_page, aber für einen Zeitraum (beide Tage eingeschlossen) und mit ganzem Text."""
+        where, params = [], []
+        for op, value in ((">=", since), ("<=", until)):
+            if value:
+                where.append(f"day {op} ?")
+                params.append(value)
+        if contact_id is not None:
+            where.append("day IN (SELECT day FROM journal_people WHERE contact_id = ? AND linked = 1)")
+            params.append(contact_id)
+        rows = []
+        with self._lock:
+            for r in self._conn.execute("SELECT * FROM journal" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY day DESC", params):
+                if match is None or match(r["text"]):
+                    rows.append(r)
+                    if len(rows) >= limit:
+                        break
+        return self._journal(rows)
+
+    def delete_journal(self, day: str) -> list[dict]:
+        """Löscht den Tag; liefert seine Fotos, damit die Dateien mit weg können."""
+        photos = [dict(r) for r in self._q("SELECT * FROM journal_photos WHERE day = ?", (day,))]
+        for table in ("journal_photos", "journal_people", "journal"):
+            self._x(f"DELETE FROM {table} WHERE day = ?", (day,))
+        self._changed("journal", day)
+        return photos
 
     # --- Fokuszeit --------------------------------------------------------
 
