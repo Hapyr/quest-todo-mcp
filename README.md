@@ -177,9 +177,10 @@ Was man über Menschen weiß, an einem Ort: feste Angaben und darunter ein fortl
 
 Ein Eintrag je Tag – zum Schreiben, nicht zum Verwalten.
 
-- **Zwei Ansichten:** Das Journal öffnet immer auf der Seite von heute – nur Datum, Text und Leiste, zum
-  Losschreiben. „Durchblättern“ wechselt in die Leseansicht: Monatsblatt und Einträge links, rechts der Eintrag,
-  wie er aussieht, mit Bildtafel und den Menschen, die dabei waren. „Bearbeiten“ führt zurück in den Editor.
+- **Zwei Ansichten:** Das Journal öffnet in der Übersicht zum Durchblättern: Monatsblatt und Einträge links,
+  rechts der Eintrag, wie er aussieht, mit Bildtafel und den Menschen, die dabei waren. „Heute schreiben“ öffnet
+  die Schreibseite von heute – nur Datum, Text und Leiste; über das Datum lässt sich dort ein anderer Tag wählen.
+  „Bearbeiten“ an einem Eintrag führt in den Editor für diesen Tag, „Übersicht“ wieder zurück.
 
 - **Schreiben:** Die Seite des Tages ist ein Editor mit dem Nötigsten: fett, kursiv, Überschrift, Liste, nummerierte
   Liste, Zitat. Formatiert wird über die Leiste (am Handy sitzt sie beim Tippen über der Tastatur) oder im
@@ -199,6 +200,46 @@ Ein Eintrag je Tag – zum Schreiben, nicht zum Verwalten.
 - **Per Claude:** `write_journal` schreibt in den Tag (hängt an, ersetzt nur auf ausdrücklichen Wunsch) und
   verknüpft dabei Kontakte, `list_journal` sucht nach Text, Mensch und Zeitraum, `get_journal` liefert einen Tag
   ganz, `link_journal_people` verknüpft nachträglich. Löschen kann Claude Journaltage nicht.
+
+## Gewohnheiten
+
+Was täglich gilt und keine Uhrzeit braucht – früh aufstehen, meditieren, kein Alkohol –, ist keine Aufgabe, sondern
+eine Gewohnheit (Menü → Gewohnheiten).
+
+- **Zwei Arten:** Ja/Nein („Um 6 aufgestanden“) oder Menge mit Tagesziel („Meditieren, 60 min“, „Lesen, 20 Seiten“).
+  Die Einheit ist frei.
+- **Challenge:** Mit Beginn und Ende hat eine Gewohnheit einen festen Zeitraum (1.–31. Januar); eine Gruppe hält
+  zusammen, was zusammengehört. Ist der Zeitraum vorbei, fragt die Karte, ob es unbefristet weitergeht.
+- **Eintragen:** in der Tagesliste per Klick (erfüllt, nicht erfüllt, ausgesetzt; Mengen über Schnellwerte oder das
+  Zahlenfeld) oder abends im **Tagesabschluss**, der alle Gewohnheiten des Tages nacheinander abfragt – auch für
+  gestern. Ein Klick auf ein Kästchen springt zu dem Tag, um nachzutragen.
+- **Ausgesetzt** (krank, auf Reisen) bricht die Serie nicht und zählt nicht in die Quote. Der laufende Tag zählt
+  erst, wenn er entschieden ist.
+- **Verlauf:** je Gewohnheit ein Kästchen-Raster wie ein Commit-Graph (Spalten sind Wochen, die Füllung zeigt, wie
+  weit das Tagesziel erreicht wurde), dazu Serie, Quote und Summe.
+- **Fokus-Timer:** Hängt eine Minuten-Gewohnheit an einer Quest, zählt die Fokuszeit auf Aufgaben dieser Quest von
+  selbst mit; was man zusätzlich einträgt, kommt obendrauf. Der Play-Knopf startet den Timer auf einer Aufgabe, die
+  wie die Gewohnheit heißt (und legt sie bei Bedarf an).
+- **Erinnerung:** abschaltbar und standardmäßig aus – Einstellungen → Benachrichtigungen, mit Uhrzeit. Sie kommt
+  nur, wenn dann noch etwas offen ist.
+- **Per Claude:** `list_habits`, `log_habit` („heute 40 Minuten meditiert“), `add_habit`.
+
+## Kalender-Abo
+
+Die offenen Aufgaben lassen sich als Kalender abonnieren (iCalendar, nur lesend) – in Outlook, Google Kalender oder
+am iPhone. Einstellungen → Kalender-Abo erzeugt eine geheime Adresse `…/cal/<token>.ics`.
+
+- **Welcher Tag:** der eingeplante (`plan_date`); Liegengebliebenes steht wie in der App auf heute. Die Frist
+  erscheint zusätzlich als „Fällig: …“, außer sie fällt auf denselben Tag. Mit Uhrzeit an der Frist wird ein Termin
+  daraus, sonst ist der Eintrag ganztägig. Erledigtes und Zurückgestelltes fehlt.
+- **Mehrere Abos, je mit Projektfilter:** etwa eines nur mit dem Arbeitsprojekt (samt Unterprojekten) für den
+  Arbeitskalender und eines mit allem fürs Handy. Jedes lässt sich einzeln widerrufen.
+- **Was übertragen wird:** Titel, Projekt und Frist – keine Notizen. Die Einträge sind als „frei“ markiert und
+  blocken keine Zeit.
+- **Sicherheit:** Die Adresse ist das Geheimnis (Kalender können sich nicht anmelden). Gespeichert ist nur ihr Hash,
+  sie wird einmal angezeigt, erscheint nicht im Zugriffsprotokoll, Fehlversuche werden gebremst, und „Überall
+  abmelden“ widerruft alle Abos.
+- Outlook und Google holen Änderungen nur alle paar Stunden ab; das liegt an ihnen, nicht an der App.
 
 ## Aufgaben per KI anlegen
 
@@ -299,6 +340,7 @@ gespeichert):
 
 - zur Fälligkeit jeder offenen Aufgabe mit Uhrzeit (verpasste werden bis 15 Minuten nachgeholt)
 - um 20:00 Uhr ein Ausblick auf alles, was morgen fällig ist (nur wenn etwas ansteht)
+- auf Wunsch abends zu einer eingestellten Uhrzeit, wenn noch Gewohnheiten offen sind (standardmäßig aus)
 
 ## Verbinden
 
@@ -313,6 +355,8 @@ gespeichert):
 
 Kontakte: `list_contacts`, `get_contact`, `list_birthdays`, `add_contact`, `update_contact`, `delete_contacts`,
 `add_contact_note`, `update_contact_note`, `delete_contact_notes`, `find_duplicate_contacts`, `merge_contacts`
+
+Gewohnheiten: `list_habits`, `log_habit`, `add_habit`
 
 ## Lizenz
 

@@ -51,7 +51,7 @@ from starlette.responses import (
     StreamingResponse,
 )
 
-from . import contacts, dav, drops, journal, links
+from . import cal, contacts, dav, drops, habits, journal, links
 from .agent import CONTACT_FIELDS, SKILL_NAME, Agent, AgentError, skill_zip
 from .auth import KeyAuth
 from .db import (
@@ -126,6 +126,9 @@ Aufgaben zusätzlich in der Weboberfläche bearbeiten. Lies deshalb vor Änderun
   als contact_ids mitgeben (vorher `list_contacts`; bei mehreren Treffern nachfragen). „Was habe ich über …
   geschrieben?“, „Wann war ich zuletzt …?“ → `list_journal`, den ganzen Text mit `get_journal`. Das Journal ist
   privat: nur lesen, wenn der Nutzer danach fragt, und Inhalte nicht ungefragt in andere Antworten tragen.
+- Gewohnheiten: was täglich gilt und keine Uhrzeit braucht (früh aufstehen, meditieren, kein Alkohol) – keine
+  Aufgaben. „Ich habe heute 40 Minuten meditiert“, „gestern nicht vegan“ → `log_habit` (ID aus `list_habits`).
+  „Wie läuft meine Challenge?“ → `list_habits`. Neue Gewohnheit nur anlegen, wenn der Nutzer es so meint.
 - Kontakte: Wissen über Menschen, die der Nutzer kennt. Feste Angaben (Name, Telefon, E-Mail, Geburtstag,
   Wohnort, Firma, Beziehung, Profile) stehen am Kontakt (`add_contact`/`update_contact`). Alles andere, was er
   über jemanden erzählt („Lisa zieht im März nach Hamburg“, „Tom verträgt keine Nüsse“), kommt per
@@ -248,6 +251,8 @@ def settings_payload() -> dict:
         "drop_sorting": {"ready": agent.ready(), "error": sorter.error},
         "drop_token": bool(store.get_setting("drop_token_hash")),
         "dav_token": bool(store.get_setting("dav_token_hash")),
+        "feeds": store.feeds(),
+        "habit_reminder": store.get_setting("habit_reminder") or "",
     }
 
 
@@ -1201,6 +1206,132 @@ def link_journal_people(
     entry = store.journal_day(day)
     return journal_for_claude(entry, False) if entry else {"day": day, "exists": False}
 
+# --- Gewohnheiten ----------------------------------------------------------------------------
+
+def require_habit(habit_id: int) -> dict:
+    habit = store.get_habit(habit_id)
+    if habit is None:
+        raise ToolError(f"Gewohnheit {habit_id} existiert nicht")
+    return habit
+
+
+def habit_fields(body: dict, old: dict | None = None) -> dict:
+    """Prüft die Angaben zu einer Gewohnheit; fehlende Felder bleiben beim Ändern, wie sie sind."""
+    allowed = {"name", "kind", "target", "unit", "group", "start_date", "end_date", "quest_id", "archived", "position"}
+    if not isinstance(body, dict) or not set(body) <= allowed:
+        raise ToolError(f"Erlaubte Felder: {', '.join(sorted(allowed))}")
+    out = dict(body)
+    for key in ("name", "unit", "group"):
+        if key in out:
+            if not isinstance(out[key], str) or len(out[key]) > 80:
+                raise ToolError(f"{key} muss ein kurzer Text sein")
+            out[key] = " ".join(out[key].split())
+    if (old is None or "name" in out) and not out.get("name"):
+        raise ToolError("Eine Gewohnheit braucht einen Namen")
+    kind = out.get("kind", old["kind"] if old else "check")
+    if kind not in habits.KINDS:
+        raise ToolError("kind ist check oder amount")
+    if old and kind != old["kind"]:
+        raise ToolError("Die Art einer Gewohnheit lässt sich nachträglich nicht ändern")
+    out["kind"] = kind
+    target = out.get("target", old["target"] if old else None)
+    if kind == "amount":
+        if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= 100_000:
+            raise ToolError("Eine Mengen-Gewohnheit braucht ein Tagesziel größer als 0")
+        out["target"] = float(target)
+    else:
+        out["target"], out["unit"] = None, ""
+    for key in ("start_date", "end_date"):
+        if out.get(key):
+            out[key] = check_date(out[key])
+        elif key in out:
+            out[key] = None
+    start, end = out.get("start_date", old and old["start_date"]), out.get("end_date", old and old["end_date"])
+    if start and end and end < start:
+        raise ToolError("Das Ende liegt vor dem Beginn")
+    if out.get("quest_id") is not None:
+        if isinstance(out["quest_id"], bool) or not isinstance(out["quest_id"], int):
+            raise ToolError("quest_id muss eine Zahl sein")
+        require_quest(out["quest_id"])
+    if "archived" in out and not isinstance(out["archived"], bool):
+        raise ToolError("archived muss true oder false sein")
+    if "position" in out and (isinstance(out["position"], bool) or not isinstance(out["position"], int)):
+        raise ToolError("position muss eine Zahl sein")
+    return out
+
+
+def habit_day(day: str | None) -> str:
+    day = check_date(day) if day else today().isoformat()
+    if date.fromisoformat(day) > today():
+        raise ToolError("Gewohnheiten lassen sich nur bis heute eintragen")
+    return day
+
+
+def log_habit_value(habit: dict, day: str, value, skipped: bool) -> None:
+    if not habits.active({**habit, "archived": False}, day):
+        raise ToolError(f"„{habit['name']}“ läuft am {day} nicht")
+    if value is not None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100_000:
+            raise ToolError("Der Wert muss eine Zahl ab 0 sein")
+        value = (1.0 if value >= 1 else 0.0) if habit["kind"] == "check" else float(value)
+    store.set_habit_log(habit["id"], day, value, bool(skipped))
+
+
+@mcp.tool(title="Gewohnheiten anzeigen", annotations=READ)
+def list_habits(day: Annotated[str | None, Field(description="YYYY-MM-DD; ohne Angabe heute")] = None) -> dict:
+    """Die Gewohnheiten des Nutzers mit dem Stand des Tages (state: open, done, partial, missed, skipped), Serie
+    (streak), erfüllten Tagen und bei Mengen der Summe. active=false: läuft an dem Tag nicht."""
+    day = habit_day(day)
+    return {"day": day, "habits": habits.overview(store, today(), day)}
+
+
+@mcp.tool(title="Gewohnheit eintragen", annotations=WRITE)
+def log_habit(
+    habit_id: int,
+    done: Annotated[bool | None, Field(description="Bei Ja/Nein-Gewohnheiten: erfüllt oder nicht")] = None,
+    amount: Annotated[float | None, Field(description="Bei Mengen-Gewohnheiten: die Menge in der Einheit der Gewohnheit, z. B. Minuten")] = None,
+    add: Annotated[bool, Field(description="true (Normalfall) zählt amount zum bisher Eingetragenen des Tages dazu; false ersetzt es")] = True,
+    skipped: Annotated[bool, Field(description="true = ausgesetzt (krank, auf Reisen); bricht die Serie nicht")] = False,
+    clear: Annotated[bool, Field(description="true nimmt den Eintrag des Tages zurück")] = False,
+    day: Annotated[str | None, Field(description="YYYY-MM-DD; ohne Angabe heute")] = None,
+) -> dict:
+    """Trägt für einen Tag ein, ob oder wie viel der Nutzer eine Gewohnheit erfüllt hat („heute 40 Minuten
+    meditiert“, „gestern nicht vegan gegessen“). Die ID liefert list_habits. Fokuszeit einer verknüpften Quest
+    zählt von selbst mit und wird hier nicht noch einmal eingetragen."""
+    habit, day = require_habit(habit_id), habit_day(day)
+    if clear or skipped:
+        log_habit_value(habit, day, None, skipped and not clear)
+    elif habit["kind"] == "check":
+        if done is None:
+            raise ToolError("Bei dieser Gewohnheit done angeben (true oder false)")
+        log_habit_value(habit, day, 1 if done else 0, False)
+    else:
+        if amount is None:
+            raise ToolError(f"Bei dieser Gewohnheit amount angeben (in {habit['unit'] or 'der Einheit der Gewohnheit'})")
+        old = next((r for r in store.habit_log(habit_id) if r["day"] == day), None)
+        log_habit_value(habit, day, amount + ((old["value"] or 0) if add and old and not old["skipped"] else 0), False)
+    return next(h for h in habits.overview(store, today(), day) if h["id"] == habit_id)
+
+
+@mcp.tool(title="Gewohnheit anlegen", annotations=WRITE)
+def add_habit(
+    name: Annotated[str, Field(description="Kurz, als das, was erfüllt sein soll: „Um 6 aufgestanden“, „Kein Alkohol“, „Meditieren“")],
+    kind: Annotated[Literal["check", "amount"], Field(description="check = ja/nein, amount = Menge mit Tagesziel")] = "check",
+    target: Annotated[float | None, Field(description="Tagesziel bei amount, z. B. 60")] = None,
+    unit: Annotated[str, Field(description="Einheit bei amount, z. B. min, Seiten, km")] = "",
+    group: Annotated[str, Field(description="Gruppe, unter der zusammengehörige Gewohnheiten stehen, z. B. „Januar-Challenge“")] = "",
+    start_date: Annotated[str | None, Field(description="YYYY-MM-DD; ohne Angabe ab sofort")] = None,
+    end_date: Annotated[str | None, Field(description="YYYY-MM-DD; ohne Angabe unbefristet")] = None,
+    quest_id: Annotated[int | None, Field(description="Nur bei Minuten: Fokuszeit dieser Quest zählt von selbst mit")] = None,
+) -> dict:
+    """Legt eine Gewohnheit an. Für alles, was täglich gilt und keine feste Uhrzeit braucht – was einen Termin
+    hat oder einmalig ist, bleibt eine Aufgabe."""
+    if len(store.habits()) >= habits.MAX_HABITS:
+        raise ToolError(f"Höchstens {habits.MAX_HABITS} Gewohnheiten")
+    fields = habit_fields({"name": name, "kind": kind, "target": target, "unit": unit, "group": group,
+                           "start_date": start_date, "end_date": end_date, "quest_id": quest_id})
+    return store.save_habit(None, fields, now_iso())
+
 
 async def contact_suggestions(contact_id: int) -> dict:
     """KI-Vorschläge für einen Kontakt, geprüft und auf das reduziert, was wirklich neu ist."""
@@ -1781,10 +1912,20 @@ async def skill_download(request: Request) -> Response:
 @mcp.custom_route("/api/settings", methods=["PATCH"])
 @writes
 async def api_settings(request: Request) -> Response:
-    target = (await json_object(request)).get("weekly_target_hours")
-    if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= 168:
-        return JSONResponse({"error": "Wochenziel muss zwischen 0 und 168 Stunden liegen"}, status_code=400)
-    store.set_setting("weekly_target_hours", str(target))
+    """{"weekly_target_hours": Zahl} und/oder {"habit_reminder": "HH:MM" oder "" für aus}."""
+    body = await json_object(request)
+    if not body or not set(body) <= {"weekly_target_hours", "habit_reminder"}:
+        return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+    if "weekly_target_hours" in body:
+        target = body["weekly_target_hours"]
+        if isinstance(target, bool) or not isinstance(target, (int, float)) or not 0 < target <= 168:
+            return JSONResponse({"error": "Wochenziel muss zwischen 0 und 168 Stunden liegen"}, status_code=400)
+        store.set_setting("weekly_target_hours", str(target))
+    if "habit_reminder" in body:
+        when = body["habit_reminder"]
+        if not isinstance(when, str):
+            return JSONResponse({"error": "Ungültige Anfrage"}, status_code=400)
+        store.set_setting("habit_reminder", check_time(when) if when else "")
     store.touch_settings()
     return JSONResponse(settings_payload())
 
@@ -2139,6 +2280,122 @@ async def api_contacts_distinct(request: Request) -> Response:
     return Response(status_code=204)
 
 
+# --- Kalender-Abo -----------------------------------------------------------------------------
+
+class HideFeedAddress(logging.Filter):
+    """Die Adresse eines Abos ist sein Geheimnis und gehört nicht ins Zugriffsprotokoll."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and args[2].startswith("/cal/"):
+            record.args = (*args[:2], "/cal/…", *args[3:])
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(HideFeedAddress())
+
+def feed_urls(token: str) -> dict:
+    url = f"{PUBLIC_URL}/cal/{token}.ics"
+    return {"url": url, "webcal": "webcal://" + url.split("://", 1)[1]}
+
+
+@mcp.custom_route("/api/feeds", methods=["POST"])
+@writes
+async def api_feed_create(request: Request) -> Response:
+    """Neues Abo: Die Adresse wird nur jetzt gezeigt, gespeichert ist ihr Hash."""
+    body = await json_object(request)
+    name, projects = body.get("name", ""), body.get("projects", [])
+    if not isinstance(name, str) or not name.strip() or len(name) > 60:
+        raise ToolError("Das Abo braucht einen kurzen Namen")
+    if not is_str_list(projects) or len(projects) > 50 or any(not p.strip() or len(p) > 200 for p in projects):
+        raise ToolError("projects muss eine Liste von Projektpfaden sein")
+    if len(store.feeds()) >= cal.MAX_FEEDS:
+        raise ToolError(f"Höchstens {cal.MAX_FEEDS} Abos")
+    token = secrets.token_urlsafe(32)
+    store.add_feed(" ".join(name.split()), token_hash(token), [p.strip().strip("/") for p in projects], now_iso())
+    store.touch_settings()
+    return JSONResponse({**feed_urls(token), "settings": settings_payload()})
+
+
+@mcp.custom_route("/api/feeds/{feed_id:int}", methods=["DELETE"])
+@writes
+async def api_feed_delete(request: Request) -> Response:
+    if not store.delete_feeds(request.path_params["feed_id"]):
+        raise ToolError("Dieses Abo existiert nicht")
+    store.touch_settings()
+    return JSONResponse(settings_payload())
+
+
+@mcp.custom_route("/cal/{name:str}", methods=["GET"])
+async def calendar_feed(request: Request) -> Response:
+    """Die Aufgaben als Kalenderdatei. Die Adresse ist das Geheimnis; Fehlversuche werden gebremst."""
+    token = request.path_params["name"].removesuffix(".ics")
+    found: list[dict] = []
+
+    def check() -> bool:
+        feed = store.feed_by_hash(token_hash(token)) if 30 <= len(token) <= 80 else None
+        found.extend([feed] if feed else [])
+        return bool(feed)
+
+    if await throttled(request, check, "nein", scope="cal:"):
+        return Response(status_code=404)
+    feed = found[0]
+    etag = f'"{store.version()}-{today().isoformat()}-{feed["id"]}"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache", "X-Robots-Tag": "noindex"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    tasks = [t for t in store.query_tasks(["status IN ('todo', 'doing')", "(plan_date IS NOT NULL OR due_date IS NOT NULL)"], [], 5000)
+             if cal.in_projects(t["project"], feed["projects"])]
+    body = cal.ics(feed["name"], tasks, today(), TZ, urlparse(PUBLIC_URL).netloc, PUBLIC_URL)
+    return compressed(request, body.encode(), "text/calendar; charset=utf-8", headers)
+
+
+# --- Gewohnheiten -----------------------------------------------------------------------------
+
+def habits_payload() -> dict:
+    """Alle Gewohnheiten, alle Einträge und die mitzählende Fokuszeit – klein genug für ein Paket."""
+    all_habits = store.habits()
+    timer = {h["id"]: m for h in all_habits if (m := habits.timer_minutes(store, h, "0000-00-00", "9999-99-99"))}
+    return {"habits": all_habits, "log": [[r["habit_id"], r["day"], r["value"], r["skipped"]] for r in store.habit_log()], "timer": timer}
+
+
+@mcp.custom_route("/api/habits", methods=["GET"])
+@signed_in
+async def api_habits(request: Request) -> Response:
+    return compressed(request, JSONResponse(habits_payload()).body, "application/json", {"Cache-Control": "no-store"})
+
+
+@mcp.custom_route("/api/habits", methods=["POST"])
+@writes
+async def api_habit_create(request: Request) -> Response:
+    if len(store.habits()) >= habits.MAX_HABITS:
+        raise ToolError(f"Höchstens {habits.MAX_HABITS} Gewohnheiten")
+    store.save_habit(None, habit_fields(await json_object(request)), now_iso())
+    return JSONResponse(habits_payload())
+
+
+@mcp.custom_route("/api/habits/{habit_id:int}", methods=["PATCH", "DELETE"])
+@writes
+async def api_habit(request: Request) -> Response:
+    habit = require_habit(request.path_params["habit_id"])
+    if request.method == "DELETE":
+        store.delete_habit(habit["id"])
+    else:
+        store.save_habit(habit["id"], habit_fields(await json_object(request), habit), now_iso())
+    return JSONResponse(habits_payload())
+
+
+@mcp.custom_route("/api/habits/{habit_id:int}/log/{day:str}", methods=["PUT"])
+@writes
+async def api_habit_log(request: Request) -> Response:
+    """{"value": Zahl oder null, "skipped": bool} – ohne beides ist der Tag wieder offen."""
+    habit, body = require_habit(request.path_params["habit_id"]), await json_object(request)
+    if not set(body) <= {"value", "skipped"} or not isinstance(body.get("skipped", False), bool):
+        raise ToolError("Erlaubte Felder: value, skipped")
+    log_habit_value(habit, habit_day(request.path_params["day"]), body.get("value"), body.get("skipped", False))
+    return JSONResponse(habits_payload())
+
+
 # --- Journal --------------------------------------------------------------------------------
 
 def journal_payload(day: str) -> dict:
@@ -2472,6 +2729,7 @@ async def api_security_action(request: Request) -> Response:
         auth.revoke_all()
         store.set_setting("drop_token_hash", "")  # auch Kurzbefehle verlieren den Zugang
         store.set_setting("dav_token_hash", "")  # und das Adressbuch auf dem Handy
+        store.delete_feeds()  # und die Kalender-Abos
         store.touch_settings()
         live.close_all()
         return with_session(JSONResponse({"ok": True}))

@@ -65,6 +65,8 @@ class Live:
                 data["deleted"][kind] = gone
         if "journal" in pending:  # nur die Tage; die Oberfläche holt sich, was sie gerade zeigt
             data["journal"] = sorted(pending["journal"])
+        if "habits" in pending:  # die Oberfläche holt sich den Stand neu, wenn sie ihn braucht
+            data["habits"] = True
         if "settings" in pending:
             data["settings"] = self.settings()
         if "projects" in pending:  # klein genug, um immer die ganze Liste zu schicken

@@ -191,6 +191,36 @@ CREATE TABLE IF NOT EXISTS journal_people ( -- Journal ↔ Kontakte: wer an dem 
     PRIMARY KEY (day, contact_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_journal_people_contact ON journal_people(contact_id);
+CREATE TABLE IF NOT EXISTS feeds (        -- Kalender-Abos: die Adresse ist das Geheimnis, gespeichert ist ihr Hash
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    projects   TEXT NOT NULL DEFAULT '[]',   -- leer = alle Projekte
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS habits (       -- Gewohnheiten: ja/nein oder Menge mit Tagesziel
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('check', 'amount')),
+    target     REAL,                      -- Tagesziel bei amount
+    unit       TEXT NOT NULL DEFAULT '',
+    grp        TEXT NOT NULL DEFAULT '',  -- Gruppe, z. B. „Januar-Challenge“
+    start_date TEXT,
+    end_date   TEXT,
+    quest_id   INTEGER,                   -- Fokuszeit dieser Quest zählt mit (Minuten)
+    position   INTEGER NOT NULL DEFAULT 0,
+    archived   INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS habit_log (    -- höchstens ein Eintrag je Gewohnheit und Tag
+    habit_id   INTEGER NOT NULL,
+    day        TEXT NOT NULL,
+    value      REAL,                      -- check: 1 oder 0; amount: Menge
+    skipped    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (habit_id, day)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value INTEGER NOT NULL
@@ -538,6 +568,7 @@ class Store:
         """Aufgaben bleiben erhalten und verlieren nur die Zuordnung."""
         tasks = [r["id"] for r in self._q("SELECT id FROM tasks WHERE quest_id = ?", (quest_id,))]
         self._x("UPDATE tasks SET quest_id = NULL WHERE quest_id = ?", (quest_id,))
+        self._x("UPDATE habits SET quest_id = NULL WHERE quest_id = ?", (quest_id,))
         deleted = self._x("DELETE FROM quests WHERE id = ?", (quest_id,)).rowcount > 0
         self._changed("tasks", *tasks)
         self._changed("quests", quest_id)
@@ -969,6 +1000,77 @@ class Store:
             self._x(f"DELETE FROM {table} WHERE day = ?", (day,))
         self._changed("journal", day)
         return photos
+
+    # --- Kalender-Abos ----------------------------------------------------
+
+    def feeds(self) -> list[dict]:
+        return [{"id": r["id"], "name": r["name"], "projects": json.loads(r["projects"]), "created_at": r["created_at"]}
+                for r in self._q("SELECT * FROM feeds ORDER BY id")]
+
+    def feed_by_hash(self, token_hash: str) -> dict | None:
+        rows = self._q("SELECT * FROM feeds WHERE token_hash = ?", (token_hash,))
+        return {"id": rows[0]["id"], "name": rows[0]["name"], "projects": json.loads(rows[0]["projects"])} if rows else None
+
+    def add_feed(self, name: str, token_hash: str, projects: list[str], now: str) -> int:
+        return self._x("INSERT INTO feeds (name, token_hash, projects, created_at) VALUES (?, ?, ?, ?)",
+                       (name, token_hash, json.dumps(projects, ensure_ascii=False), now)).lastrowid
+
+    def delete_feeds(self, feed_id: int | None = None) -> bool:
+        """Ein Abo widerrufen – oder alle (feed_id None)."""
+        return self._x("DELETE FROM feeds" + ("" if feed_id is None else " WHERE id = ?"), () if feed_id is None else (feed_id,)).rowcount > 0
+
+    # --- Gewohnheiten -----------------------------------------------------
+
+    @staticmethod
+    def _habit(r: sqlite3.Row) -> dict:
+        d = dict(r)
+        d["group"], d["archived"] = d.pop("grp"), bool(d["archived"])
+        return d
+
+    def habits(self) -> list[dict]:
+        return [self._habit(r) for r in self._q("SELECT * FROM habits ORDER BY archived, position, id")]
+
+    def get_habit(self, habit_id: int) -> dict | None:
+        rows = self._q("SELECT * FROM habits WHERE id = ?", (habit_id,))
+        return self._habit(rows[0]) if rows else None
+
+    def save_habit(self, habit_id: int | None, fields: dict, now: str) -> dict | None:
+        fields = {("grp" if k == "group" else k): (int(v) if k == "archived" else v) for k, v in fields.items()} | {"updated_at": now}
+        if habit_id is None:
+            fields["created_at"] = now
+            fields.setdefault("position", self._q("SELECT COALESCE(MAX(position), 0) + 1 AS n FROM habits")[0]["n"])
+            habit_id = self._x(f"INSERT INTO habits ({', '.join(fields)}) VALUES ({', '.join('?' for _ in fields)})", list(fields.values())).lastrowid
+        elif not self._x(f"UPDATE habits SET {', '.join(k + ' = ?' for k in fields)} WHERE id = ?", [*fields.values(), habit_id]).rowcount:
+            return None
+        self._changed("habits", habit_id)
+        return self.get_habit(habit_id)
+
+    def delete_habit(self, habit_id: int) -> bool:
+        self._x("DELETE FROM habit_log WHERE habit_id = ?", (habit_id,))
+        gone = self._x("DELETE FROM habits WHERE id = ?", (habit_id,)).rowcount > 0
+        self._changed("habits", habit_id)
+        return gone
+
+    def habit_log(self, habit_id: int | None = None) -> list[dict]:
+        sql = "SELECT habit_id, day, value, skipped FROM habit_log" + (" WHERE habit_id = ?" if habit_id else "") + " ORDER BY day"
+        return [dict(r) for r in self._q(sql, (habit_id,) if habit_id else ())]
+
+    def set_habit_log(self, habit_id: int, day: str, value: float | None, skipped: bool) -> None:
+        """Wert oder „ausgesetzt“ eintragen; ohne beides wird der Tag wieder offen."""
+        if value is None and not skipped:
+            self._x("DELETE FROM habit_log WHERE habit_id = ? AND day = ?", (habit_id, day))
+        else:
+            self._x("INSERT OR REPLACE INTO habit_log (habit_id, day, value, skipped) VALUES (?, ?, ?, ?)", (habit_id, day, None if skipped else value, int(skipped)))
+        self._changed("habits", habit_id)
+
+    def quest_minutes(self, quest_id: int, since: str, until: str) -> dict[str, float]:
+        """Fokusminuten je Tag (Beginn der Sitzung) auf Aufgaben einer Quest; laufende Sitzungen zählen noch nicht."""
+        out: dict[str, float] = {}
+        for r in self._q("""SELECT s.started_at, s.ended_at FROM sessions s JOIN tasks t ON t.id = s.task_id
+                            WHERE t.quest_id = ? AND s.ended_at IS NOT NULL AND substr(s.started_at, 1, 10) BETWEEN ? AND ?""", (quest_id, since, until)):
+            secs = (datetime.fromisoformat(r["ended_at"]) - datetime.fromisoformat(r["started_at"])).total_seconds()
+            out[r["started_at"][:10]] = out.get(r["started_at"][:10], 0) + secs / 60
+        return {day: round(minutes, 1) for day, minutes in out.items()}
 
     # --- Fokuszeit --------------------------------------------------------
 
