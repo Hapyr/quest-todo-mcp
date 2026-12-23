@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid
 from pywebpush import WebPushException, webpush
 
+from . import habits
 from .db import Store
 
 log = logging.getLogger("todo.push")
@@ -81,6 +82,7 @@ class Push:
         now = self._now()
         await self._due_reminders(now)
         await self._evening_outlook(now)
+        await self._habit_reminder(now)
 
     async def _due_reminders(self, now: datetime) -> None:
         today = now.date().isoformat()
@@ -111,6 +113,20 @@ class Push:
         lines = [f"{t['due_time'] + ' ' if t['due_time'] else ''}{t['title']}" for t in tasks]
         title = f"Morgen ({WEEKDAYS[tomorrow.weekday()]}): {len(tasks)} {'Aufgabe' if len(tasks) == 1 else 'Aufgaben'}"
         await self.send(title, "\n".join(lines[:6]) + ("\n…" if len(lines) > 6 else ""), url="/#list", tag="evening")
+
+    async def _habit_reminder(self, now: datetime) -> None:
+        """Zur eingestellten Uhrzeit (Einstellung habit_reminder, sonst aus) – aber nur, wenn noch etwas offen ist."""
+        when = self.store.get_setting("habit_reminder")
+        if not when:
+            return
+        start = datetime.fromisoformat(f"{now.date().isoformat()}T{when}").replace(tzinfo=self.tz)
+        if not (start <= now < start + timedelta(hours=2)):
+            return
+        open_ = [h["name"] for h in habits.overview(self.store, now.date()) if h["active"] and h["state"] in ("open", "partial")]
+        if not open_ or not self.store.mark_sent(f"habits:{now.date().isoformat()}"):
+            return
+        title = f"Tagesabschluss: {len(open_)} {'Gewohnheit' if len(open_) == 1 else 'Gewohnheiten'} offen"
+        await self.send(title, ", ".join(open_[:6]) + (" …" if len(open_) > 6 else ""), url="/#habits", tag="habits")
 
     async def run(self) -> None:
         while True:

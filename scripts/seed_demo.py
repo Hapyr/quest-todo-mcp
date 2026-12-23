@@ -1,4 +1,4 @@
-"""Demo-Datensatz mit ausgedachten Aufgaben, Quests und erfasster Zeit – zum Ausprobieren und für Screenshots.
+"""Demo-Datensatz mit ausgedachten Aufgaben, Quests, Kontakten und erfasster Zeit – zum Ausprobieren und für Screenshots.
 
     TODO_ACCESS_KEY=$(openssl rand -hex 32) TODO_DB_PATH=data/demo.db uv run python scripts/seed_demo.py
 
@@ -79,4 +79,42 @@ for w in range(1, 12):
 s.store.start_session(T["ch7"]["id"], (datetime.now(s.TZ) - timedelta(minutes=25)).isoformat(timespec="seconds"))
 s.store.update_task(T["ch7"]["id"], {"status": "doing"}, s.now_iso())
 s.store.set_setting("weekly_target_hours", "15")
-print(f"Demo-Daten angelegt: {len(T)} Aufgaben, 3 Quests, {len(s.store.sessions())} Zeiteinträge")
+
+# Kontakte: erfundene Menschen mit festen Angaben und etwas Wissen, verteilt über die letzten Wochen
+def person(first, last, notes=(), **kw):
+    c = s.create_contact({"first_name": first, "last_name": last, **kw}, "app")
+    for days_ago, clock, text in notes:
+        hh, mm = map(int, clock.split(":"))
+        s.create_contact_note(c["id"], text, stamp(today - timedelta(days=days_ago), hh, mm), "app")
+    return c
+
+bday = lambda n, year: (today + timedelta(days=n)).replace(year=year).isoformat()
+person("Lea", "Brandt", relation="Geschäftspartnerin", company="Studio Nordlicht", job_title="Designerin", city="Hamburg",
+       phones=[{"label": "Mobil", "value": "0171 3920014"}], emails=[{"label": "Arbeit", "value": "lea@studio-nordlicht.example"}],
+       birthday=bday(3, 1991), linkedin="linkedin.com/in/lea-brandt-example", how_met="Gründerstammtisch 2021", tags=["studio"], favorite=True,
+       notes=[(0, "09:12", "Will die Preise fürs Bäckerei-Angebot bis Mittwoch gegenlesen."),
+              (6, "18:40", "Zieht im Februar mit dem Studio in die Speicherstadt um."),
+              (31, "12:05", "Trinkt keinen Kaffee, nur grünen Tee.")])
+person("Noah", "Albrecht", relation="Bruder", city="Leipzig", nickname="No", phones=[{"label": "Mobil", "value": "0152 28817386"}],
+       birthday=bday(1, 1996), instagram="noah.unterwegs", tags=["familie"], favorite=True,
+       notes=[(2, "20:15", "Wünscht sich zum Geburtstag das Kochbuch von Ottolenghi."),
+              (40, "11:30", "Fängt im Januar die neue Stelle bei den Stadtwerken an.")])
+person("Mira", "Sommer", relation="Kundin", company="Bäckerei Sommer", job_title="Inhaberin", city="Lüneburg",
+       phones=[{"label": "Arbeit", "value": "04131 3920031"}, {"label": "Mobil", "value": "0171 3920032"}],
+       emails=[{"label": "Arbeit", "value": "mira@baeckerei-sommer.example"}], website="baeckerei-sommer.example", tags=["studio", "kunden"],
+       notes=[(1, "16:20", "Relaunch soll vor Ostern online sein. Entscheidet zusammen mit ihrem Bruder Jan.")])
+person("Jonas", "Weingart", relation="Freund", city="Köln", birthday="--07-04", phones=[{"label": "Mobil", "value": "0171 3920047"}],
+       how_met="Studium in Aachen", tags=["studium"], notes=[(12, "22:03", "Läuft im April auch den Halbmarathon, Zielzeit 1:55.")])
+person("Carla", "Brandt", relation="Kundin", company="Weingut Brandt", job_title="Marketing", city="Würzburg",
+       emails=[{"label": "Arbeit", "value": "carla@weingut-brandt.example"}], birthday=bday(12, 1988), tags=["kunden"])
+person("Tom", "Reuter", relation="Lauftrainer", phones=[{"label": "Mobil", "value": "0152 28817412"}], tags=["training"])
+person("Greta", "Olsen", relation="Freundin", city="Kopenhagen", emails=[{"label": "Privat", "value": "greta@olsen.example"}],
+       birthday="1993-02-17", how_met="Auslandssemester", tags=["studium"],
+       notes=[(20, "08:45", "Kommt im März für eine Woche nach Deutschland.")])
+person("Emil", "Aydin", company="Verlag am Hafen", job_title="Lektor", city="Bremen", how_met="Betreut mein Buch seit dem Exposé",
+       emails=[{"label": "Arbeit", "value": "aydin@verlag-am-hafen.example"}], phones=[{"label": "Arbeit", "value": "0421 3920055"}])
+person("Hanna", "Vogel", relation="Nachbarin", city="Hamburg", phones=[{"label": "Privat", "value": "040 39200 61"}],
+       notes=[(9, "19:10", "Gießt die Blumen, wenn ich weg bin. Hat einen Schlüssel.")])
+person("", "", company="Fahrradladen Kette & Co", phones=[{"label": "Arbeit", "value": "040 39200 77"}], website="kette-und-co.example")
+
+print(f"Demo-Daten angelegt: {len(T)} Aufgaben, 3 Quests, {len(s.store.sessions())} Zeiteinträge, {len(s.store.all_contacts())} Kontakte")

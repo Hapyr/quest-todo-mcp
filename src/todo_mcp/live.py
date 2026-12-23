@@ -48,7 +48,8 @@ class Live:
             self.loop.call_later(COALESCE, self._flush)
 
     def _payload(self, pending: dict[str, set[int | None]]) -> dict:
-        getters = {"tasks": self.store.get_task, "quests": self.store.get_quest, "sessions": self.store.get_session}
+        getters = {"tasks": self.store.get_task, "quests": self.store.get_quest, "sessions": self.store.get_session,
+                   "drops": self.store.get_drop, "contacts": self.store.get_contact}
         data: dict = {"etag": self.etag(), "deleted": {}}
         for kind, get in getters.items():
             rows, gone = [], []
@@ -62,8 +63,14 @@ class Live:
                 data[kind] = rows
             if gone:
                 data["deleted"][kind] = gone
+        if "journal" in pending:  # nur die Tage; die Oberfläche holt sich, was sie gerade zeigt
+            data["journal"] = sorted(pending["journal"])
+        if "habits" in pending:  # die Oberfläche holt sich den Stand neu, wenn sie ihn braucht
+            data["habits"] = True
         if "settings" in pending:
             data["settings"] = self.settings()
+        if "projects" in pending:  # klein genug, um immer die ganze Liste zu schicken
+            data["projects"] = self.store.project_paths()
         return data
 
     def _flush(self) -> None:
