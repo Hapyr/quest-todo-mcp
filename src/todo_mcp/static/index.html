@@ -899,6 +899,11 @@
     .hb-cards { grid-template-columns: 1fr; }
     .hb-big .hb-b { flex: 1 1 auto; justify-content: center; }
   }
+  .logins { margin-top: 12px; } .logins summary { cursor: pointer; color: var(--primary); font-weight: 500; font-size: 14px; }
+  .logins ul { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+  .logins li { display: flex; gap: 4px 14px; flex-wrap: wrap; padding: 6px 0; border-top: 1px solid var(--divider); }
+  .logins li span:first-child { color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 120px; }
+  .logins li span:nth-child(2) { flex: 1; min-width: 140px; } .logins li .muted { word-break: break-all; }
   .settings .set-section { padding: 20px 0 4px; border-top: 1px solid var(--divider); margin-top: 16px; }
   .settings .set-section:first-of-type { border-top: 0; margin-top: 4px; padding-top: 8px; }
   .settings h4 { font-size: 15px; font-weight: 500; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
@@ -4542,6 +4547,8 @@ async function uploadPendingShares() {
       if (!parts.some((p) => p.includes(v))) parts = [...parts.filter((p) => !v.includes(p)), v];
     }
     const done = () => Promise.all([cache.delete(req), ...meta.files.map((f) => cache.delete(f.key))]);
+    // Nicht aus dem Teilen-Menü, sondern von einer anderen Website geschickt: nur mit Zustimmung ablegen
+    if (meta.foreign && !confirm(`Eine andere Website möchte etwas in deiner Ablage speichern:\n\n${parts.join("\n").slice(0, 300)}\n\nÜbernehmen?`)) { await done(); continue; }
     try {
       const d = await uploadDrop(parts.join("\n"), files, "share");
       await done();
@@ -5907,8 +5914,12 @@ function securitySection(sec) {
   return `<section class="set-section">
     <h4><span class="icon">shield</span>Sicherheit</h4>
     ${status}
-    <div class="set-row"><span class="muted">Alle anderen Browser abmelden, alle Claude-Verbindungen trennen und den Ablage-Token entfernen.</span>
+    <div class="set-row"><span class="muted">Alle anderen Browser abmelden, alle Claude-Verbindungen trennen, Ablage-Token, Handy-Adressbuch und Kalender-Abos entfernen.</span>
       <button type="button" class="btn outlined" data-logout-all>Überall abmelden</button></div>
+    ${sec.logins?.length ? `<details class="logins"><summary>Letzte Anmeldungen</summary>
+      <p class="muted">Bei einer Anmeldung von neuer Adresse oder neuem Gerät bekommst du eine Benachrichtigung (wenn sie auf einem Gerät aktiv sind).</p>
+      <ul>${sec.logins.map((l) => `<li><span>${esc(stamp(l.at))}</span><span>${l.kind === "oauth" ? "Freigabe: " : ""}${esc(l.agent)}</span><span class="muted">${esc(l.ip)}</span></li>`).join("")}</ul>
+    </details>` : ""}
   </section>`;
 }
 
@@ -7745,7 +7756,7 @@ addEventListener("scroll", () => document.querySelector("header").classList.togg
 setInterval(() => { if (running() && !document.hidden) render(); }, 60000);
 
 const startHash = location.hash.slice(1);
-state.view = VIEWS.includes(startHash) ? startHash : store.get("todo.view") || "today";
+state.view = VIEWS.includes(startHash) ? startHash : (VIEWS.includes(store.get("todo.view")) ? store.get("todo.view") : "today");
 state.calMode = store.get("todo.calMode") === "week" ? "week" : "month";
 state.calShow = CAL_SHOW[store.get("todo.calShow")] ? store.get("todo.calShow") : "both";
 openFromHash();

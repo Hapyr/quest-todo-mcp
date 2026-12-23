@@ -27,7 +27,6 @@ import warnings
 from pathlib import Path
 from typing import BinaryIO
 
-import httpx
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from . import links
@@ -35,6 +34,7 @@ from .agent import Agent, AgentError
 from .db import Store
 
 log = logging.getLogger("todo.drops")
+IMAGE_FORMATS = ["JPEG", "PNG", "WEBP", "GIF"]  # Handy-JPEGs mit mehreren Bildern (MPO) öffnet der JPEG-Decoder
 
 DEFAULT_CATEGORIES = ["Idee", "Link", "Buch & Film", "Einkauf", "Zitat", "Wissen", "Sonstiges"]
 SOURCES = ("app", "share", "claude", "import")  # import: früher aus Signal übernommene Drops
@@ -110,7 +110,8 @@ def _open_image(src: bytes | BinaryIO, side: int) -> Image.Image | None:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            img = Image.open(io.BytesIO(src) if isinstance(src, bytes) else src)
+            # Nur die Formate, die Fotos und Vorschaubilder wirklich haben – nicht jeder Decoder, den Pillow kennt
+            img = Image.open(io.BytesIO(src) if isinstance(src, bytes) else src, formats=IMAGE_FORMATS)
             if img.format == "JPEG":
                 # draft verkleinert in Zweierschritten schon beim Entpacken, solange das Ziel noch hineinpasst
                 ratio = side / max(img.size)
@@ -290,7 +291,10 @@ class Sorter:
         while True:
             await self.wake.wait()
             self.wake.clear()
-            await self.sort_pending()
+            try:
+                await self.sort_pending()
+            except Exception:  # ein kaputter Drop darf das Einsortieren nicht für immer anhalten
+                log.exception("Einsortieren abgebrochen")
 
     def _set_error(self, error: str | None) -> None:
         if error != self.error:
@@ -352,11 +356,13 @@ class Sorter:
             try:
                 async with asyncio.timeout(PREVIEW_TIMEOUT):
                     link = await links.fetch_preview(url)
-            except (httpx.HTTPError, ValueError, OSError) as e:  # Zeitüberschreitung, kaputte Seite …: ohne Vorschau
+                image = link.pop("image_bytes") if link else None
+                if image and (stored := await asyncio.to_thread(self.files.save_preview, image)):
+                    link["image"] = stored
+            except Exception as e:  # noqa: BLE001 – Zeitüberschreitung, kaputte Seite, unlesbares Bild …: ohne Vorschau
                 log.info("Keine Linkvorschau für Drop %s: %s", drop["id"], type(e).__name__)  # die Adresse gehört nicht ins Log
-            image = link.pop("image_bytes") if link else None
-            if image and (stored := await asyncio.to_thread(self.files.save_preview, image)):
-                link["image"] = stored
+                if link:
+                    link.pop("image_bytes", None)
         self.store.set_link(drop["id"], link, self.now_iso())
 
     def _item(self, drop: dict) -> dict:

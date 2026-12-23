@@ -283,13 +283,25 @@ Ein geheimer Key (`TODO_ACCESS_KEY`) schützt alles, optional zusätzlich ein zw
   Beim Einschalten werden alle anderen Sitzungen und Claude-Verbindungen getrennt. Claude Code danach per
   OAuth verbinden: `claude mcp add --transport http --scope user todo https://<app>.fly.dev/mcp`, dann `/mcp`
   → Authentifizieren.
-- **Überall abmelden** (Einstellungen → Sicherheit) beendet alle Browser-Sitzungen und OAuth-Verbindungen.
+- **Überall abmelden** (Einstellungen → Sicherheit) beendet alle Browser-Sitzungen und OAuth-Verbindungen und
+  entfernt Ablage-Token, Handy-Adressbuch und Kalender-Abos.
+- **Anmeldeprotokoll:** Jede Anmeldung im Browser und jede Freigabe für einen Claude-Client wird mit Zeit, Gerät
+  und Adresse festgehalten (die letzten 50; Einstellungen → Sicherheit → Letzte Anmeldungen). Kommt eine von
+  neuer Adresse oder neuem Gerät, geht eine Push-Nachricht an alle Geräte mit aktiven Benachrichtigungen; ebenso,
+  wenn eine Adresse wegen zu vieler Fehlversuche gesperrt wird (höchstens einmal am Tag).
+- **Abmelden räumt auf:** Der Browser löscht dabei Zwischenspeicher und lokale Daten der Seite
+  (`Clear-Site-Data`) – also auch Anhänge und Fotos, die er ein Jahr behalten dürfte, und Journal-Entwürfe.
 - Sitzungs-Cookies sind mit einem zufälligen Geheimnis signiert, das nur in der Datenbank liegt – aus dem Key
   allein lässt sich keins bauen. „Überall abmelden“, das Einschalten von 2FA und ein Key-Wechsel erzeugen ein neues.
 - Das Adressbuch fürs Handy (`/dav/`) hat ein eigenes Passwort, von dem nur der Hash gespeichert ist. Es öffnet
   nichts außer den Kontakten zum Lesen, gilt auch bei eingeschalteter 2FA und lässt sich jederzeit ersetzen oder
   entfernen; „Überall abmelden“ entfernt es mit. Cookies und der Zugangs-Key gelten dort nicht. Fehlversuche
   werden getrennt von der Anmeldung gebremst.
+- **Rechenaufgabe vor der Anmeldung** (Proof of Work, wie ein Captcha ohne fremden Dienst): Die Anmeldeseite und
+  die OAuth-Freigabeseite lösen im Hintergrund eine kleine SHA-256-Aufgabe, bevor der Server Key und Code überhaupt
+  prüft. Jede Aufgabe ist signiert, läuft nach 30 Minuten ab und gilt einmal. Schwierigkeit über
+  `TODO_LOGIN_POW_BITS` (Standard 20, 0 schaltet ab). Maschinen-Zugänge (MCP-Token, Ablage-Token, Adressbuch,
+  Kalender-Abo) brauchen sie nicht: Dort stehen lange Zufallswerte und eine eigene Bremse.
 - Bremse gegen Durchprobieren: 10 Fehlversuche je Adresse (IPv6: je /64-Netz) in 15 Minuten; falsche 2FA-Codes
   nach richtigem Key zählen zusätzlich über alle Adressen (5 in 15 Minuten).
 - Anfragen sind auf 1 MB begrenzt (Uploads 60 MB), auch ohne `Content-Length`. Bilder, die sich nicht verkleinert
@@ -302,6 +314,14 @@ Ein geheimer Key (`TODO_ACCESS_KEY`) schützt alles, optional zusätzlich ein zw
   immer Key (und Code) und zeigt das Ziel. Tokens werden nur als SHA-256-Hash gespeichert; Access-Tokens
   laufen nach 1 h ab, Refresh-Tokens (90 Tage) rotieren. Ungenutzte Client-Registrierungen werden begrenzt.
 - Nach 10 Fehlversuchen pro IP ist der Login 15 Minuten gesperrt; Formulare fremder Seiten zählen nicht mit.
+- **Abrufe fremder Seiten** (Linkvorschau): nur öffentliche Adressen, und verbunden wird genau mit der geprüften
+  Adresse (kein zweites Auflösen des Namens); jede Weiterleitung wird neu geprüft. Antworten kommen unkomprimiert
+  mit festem Größenlimit, Bilder nur als JPEG, PNG, WebP oder GIF.
+- **Teilen-Ziel:** Schickt eine fremde Website etwas an `/share`, fragt die App nach, bevor sie es ablegt, und
+  nimmt keine Dateien an. Das Teilen-Menü des Systems ist davon nicht betroffen.
+- Push-Abos nimmt der Server nur für die Push-Dienste der Browser an (höchstens 20 Geräte).
+- `tests/test_security.py` geht alle Routen durch: ohne Anmeldung kein Zugriff, Schreiben nur von der eigenen
+  Herkunft. Eine neue Route ohne Schutz lässt den Test scheitern.
 - Header: CSP (Hauptseite nur mit Hash des eigenen Skripts), HSTS, `frame-ancestors 'self'`/`X-Frame-Options: SAMEORIGIN` (keine fremden Seiten),
   `nosniff`, `Referrer-Policy`. Anfragen über 1 MB werden abgelehnt.
 

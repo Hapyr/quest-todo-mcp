@@ -52,6 +52,7 @@ from starlette.responses import (
 )
 
 from . import cal, contacts, dav, drops, habits, journal, links
+from . import pow as proof
 from .agent import CONTACT_FIELDS, SKILL_NAME, Agent, AgentError, skill_zip
 from .auth import KeyAuth
 from .db import (
@@ -84,6 +85,8 @@ if len(ACCESS_KEY) < 24:
 
 store = Store(DB_PATH)
 auth = KeyAuth(store, ACCESS_KEY, PUBLIC_URL)
+# Rechenaufgabe vor Anmeldung und Freigabe: 20 Bit sind am Rechner unter einer Sekunde, am Handy wenige; 0 schaltet sie aus
+pow = proof.Pow(int(os.environ.get("TODO_LOGIN_POW_BITS", "20")))
 live = Live(store, etag=lambda: data_etag(), settings=lambda: settings_payload())
 agent = Agent(store, ACCESS_KEY, TZ)
 # VAPID verlangt eine https:- oder mailto:-Adresse als Absenderkennung
@@ -1426,6 +1429,48 @@ async def throttled(request: Request, check, message: str, scope: str = "") -> s
     return message
 
 
+def second_factor_ok(code: str) -> bool:
+    """Prüft den Code mit einer Bremse über alle Adressen: Wer den Key (oder eine Sitzung) hat, könnte die sechs
+    Ziffern sonst von vielen Adressen aus durchprobieren."""
+    now = time.time()
+    _code_failures[:] = [t for t in _code_failures if t > now - 900]
+    if len(_code_failures) >= MAX_CODE_FAILURES:
+        return False
+    if auth.check_second_factor(code):
+        return True
+    _code_failures.append(now)
+    return False
+
+
+def device_name(user_agent: str) -> str:
+    """Kurzer, lesbarer Name aus dem User-Agent – nur fürs Anmeldeprotokoll, nicht zur Prüfung."""
+    ua = user_agent or ""
+    system = next((name for mark, name in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Mac OS X", "Mac"),
+                                           ("Windows", "Windows"), ("Linux", "Linux")) if mark in ua), "")
+    browser = next((name for mark, name in (("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
+                    if mark in ua), "")
+    return " · ".join(x for x in (browser, system) if x) or (ua[:60] or "Unbekanntes Gerät")
+
+
+_notices: set[asyncio.Task] = set()
+
+
+def notify(title: str, body: str, tag: str) -> None:
+    """Push an alle Geräte, ohne die Antwort aufzuhalten."""
+    task = asyncio.get_running_loop().create_task(push.send(title, body, url="/", tag=tag))
+    _notices.add(task)
+    task.add_done_callback(_notices.discard)
+
+
+def record_login(request: Request, kind: str, client: str | None = None) -> None:
+    """Jede Anmeldung kommt ins Protokoll; von neuer Adresse oder neuem Gerät gibt es eine Benachrichtigung."""
+    ip = request.headers.get("fly-client-ip") or (request.client.host if request.client else "?")
+    agent_name = (client or device_name(request.headers.get("user-agent", "")))[:80]
+    if store.add_login(now_iso(), kind, ip[:45], agent_name):
+        what = "Neue Anmeldung" if kind == "web" else "Neue Verbindung freigegeben"
+        notify(what, f"{agent_name} · {ip}\nWarst du das nicht: Einstellungen → Sicherheit → Überall abmelden.", "login")
+
+
 async def verify_login(request: Request, key: str | None, code: str) -> str | None:
     """Key (None = schon angemeldet) und – falls eingeschaltet – den zweiten Faktor prüfen.
     Der Code wird erst geprüft, wenn der Key stimmt, damit Fremde keine Wiederherstellungscodes verbrauchen."""
@@ -1435,19 +1480,11 @@ async def verify_login(request: Request, key: str | None, code: str) -> str | No
     def check() -> bool:
         if key is not None and not auth.check_key(key):
             return False
-        if not two_factor:
-            return True
-        # Wer den Key hat, könnte die sechs Ziffern von vielen Adressen aus durchprobieren. Deshalb zählen
-        # falsche Codes nach richtigem Key für alle gemeinsam.
-        now = time.time()
-        _code_failures[:] = [t for t in _code_failures if t > now - 900]
-        if len(_code_failures) >= MAX_CODE_FAILURES:
-            return False
-        if auth.check_second_factor(code):
-            return True
-        _code_failures.append(now)
-        return False
-    return await throttled(request, check, message)
+        return not two_factor or second_factor_ok(code)
+    error = await throttled(request, check, message)
+    if error and error.startswith("Zu viele") and store.mark_sent(f"lockout:{today().isoformat()}"):
+        notify("Anmeldung gesperrt", "Zu viele Fehlversuche von einer Adresse – sie ist für 15 Minuten gesperrt.", "lockout")
+    return error
 
 
 def logged_in(request: Request) -> bool:
@@ -1526,7 +1563,7 @@ PRIVATE_FOREVER = "private, max-age=31536000, immutable"
 
 # Login- und Freigabeseiten kommen ohne Skripte aus. Kein form-action: Nach der OAuth-Freigabe leitet
 # der Server zum Client (z. B. claude.ai) weiter, das würde form-action blockieren.
-CARD_CSP = ("default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+CARD_CSP = (f"default-src 'none'; script-src '{proof.SCRIPT_HASH}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
             "img-src 'self' data:; manifest-src 'self'; frame-ancestors 'self'; base-uri 'none'")
 
 
@@ -1543,12 +1580,17 @@ def key_form(action: str, error: str | None, hidden: str = "", button: str = "An
     code = f"""<label class="field"><input name="code" required {"" if ask_key else "autofocus"} inputmode="numeric"
       autocomplete="one-time-code" maxlength="20" placeholder=" "><span>Code aus der Authenticator-App</span></label>
       <p class="hint">Handy nicht zur Hand? Ein Wiederherstellungscode funktioniert auch.</p>""" if auth.two_factor_enabled() else ""
-    return f"""<form method="post" action="{action}">
-      {hidden}
+    task = "".join(f'<input type="hidden" name="{name}" value="{value}">' for name, value in {**pow.challenge(), "pow_nonce": ""}.items())
+    return f"""<form method="post" action="{action}" data-pow="{pow.bits}">
+      {hidden}{task}
       {key}{code}
       {err}
+      <noscript><p class="error">Für die Anmeldung muss JavaScript eingeschaltet sein.</p></noscript>
       <div class="actions"><button class="filled" type="submit">{button}</button></div>
-    </form>"""
+    </form><script>{proof.SCRIPT}</script>"""
+
+
+POW_FAILED = "Die Sicherheitsprüfung ist abgelaufen. Bitte noch einmal versuchen."
 
 
 @mcp.custom_route("/healthz", methods=["GET"])
@@ -1607,8 +1649,10 @@ async def login(request: Request) -> Response:
         return page("Abgelehnt", '<h1>Anfrage abgelehnt</h1><p class="sub">Das Formular kam nicht von dieser Seite.</p>', 403)
     if request.method == "POST":
         form = await request.form()
-        error = await verify_login(request, str(form.get("key", "")), str(form.get("code", "")))
+        # Erst die Rechenaufgabe: Ohne sie wird der Key gar nicht geprüft (und zählt nicht als Fehlversuch)
+        error = await verify_login(request, str(form.get("key", "")), str(form.get("code", ""))) if pow.verify(form) else POW_FAILED
         if error is None:
+            record_login(request, "web")
             return with_session(RedirectResponse("/", status_code=303))
     elif logged_in(request):
         return RedirectResponse("/", status_code=303)
@@ -1621,7 +1665,9 @@ async def login(request: Request) -> Response:
 async def logout(request: Request) -> Response:
     if not same_origin(request):
         return Response(status_code=403)
-    response = RedirectResponse("/login", status_code=303)
+    # Der Browser soll auch vergessen, was er zwischengespeichert hat: Anhänge und Fotos (ein Jahr haltbar),
+    # Entwürfe aus dem Journal, zwischengelagerte geteilte Inhalte
+    response = RedirectResponse("/login", status_code=303, headers={"Clear-Site-Data": '"cache", "storage"'})
     response.delete_cookie(SESSION_COOKIE)
     return response
 
@@ -1961,7 +2007,7 @@ async def capture_allowed(request: Request) -> Response | None:
         return guard(request)
     stored = store.get_setting("drop_token_hash") or ""
     candidate = token_hash(header[7:].strip())
-    if error := await throttled(request, lambda: bool(stored) and hmac.compare_digest(candidate, stored), "Ungültiger Ablage-Token"):
+    if error := await throttled(request, lambda: bool(stored) and hmac.compare_digest(candidate, stored), "Ungültiger Ablage-Token", scope="drop:"):
         return JSONResponse({"error": error}, status_code=401)
     return None
 
@@ -2014,6 +2060,9 @@ async def save_uploads(form) -> list[dict]:
     except drops.FileError as e:
         discard(saved)
         raise ToolError(str(e)) from None
+    except BaseException:  # abgebrochene Anfrage o. Ä.: schon Gespeichertes nicht verwaist liegen lassen
+        discard(saved)
+        raise
     return saved
 
 
@@ -2583,7 +2632,10 @@ async def dav_route(request: Request) -> Response:
     if request.method == "PROPFIND":
         return multistatus(dav.propfind(store, path, request.headers.get("depth", "1")))
     if request.method == "REPORT" and path == dav.BOOK:
-        pieces = dav.report(store, (await request.body()).decode(errors="replace"), host)
+        body = await request.body()
+        if len(body) > 256 * 1024:  # eine Abfrage nennt höchstens ein paar hundert Karten
+            return Response(status_code=413, headers=dav.HEADERS)
+        pieces = dav.report(store, body.decode(errors="replace"), host)
         return multistatus(pieces) if pieces else Response(status_code=403, headers=dav.HEADERS)
     if request.method in ("GET", "HEAD"):
         card = dav.vcard(store, contact_id, host) if (contact_id := dav.card_id(path)) is not None else None
@@ -2677,8 +2729,9 @@ async def oauth_login(request: Request) -> Response:
     if request.method == "POST":
         if form.get("action") == "deny":
             return RedirectResponse(auth.deny(request_id), status_code=303)
-        error = await verify_login(request, str(form.get("key", "")), str(form.get("code", "")))
+        error = await verify_login(request, str(form.get("key", "")), str(form.get("code", ""))) if pow.verify(form) else POW_FAILED
         if error is None:
+            record_login(request, "oauth", f"{client.client_name or 'MCP-Client'} → {urlparse(str(params.redirect_uri)).hostname or '?'}")
             return with_session(RedirectResponse(auth.approve(request_id), status_code=303))
 
     hidden = f'<input type="hidden" name="req" value="{html.escape(request_id)}">'
@@ -2693,7 +2746,8 @@ async def oauth_login(request: Request) -> Response:
 @mcp.custom_route("/api/security", methods=["GET"])
 @signed_in
 async def api_security(request: Request) -> Response:
-    return JSONResponse({"two_factor": auth.two_factor_enabled(), "recovery_left": auth.recovery_left()})
+    return JSONResponse({"two_factor": auth.two_factor_enabled(), "recovery_left": auth.recovery_left(), "logins": store.logins()},
+                        headers={"Cache-Control": "no-store"})
 
 
 @mcp.custom_route("/api/security/{action:str}", methods=["POST"])
@@ -2718,11 +2772,12 @@ async def api_security_action(request: Request) -> Response:
         live.close_all()  # alte Sitzungen sind ungültig – offene Live-Verbindungen auch
         return with_session(JSONResponse({"recovery_codes": result["codes"]}))
     if action == "2fa-disable":
-        if error := await throttled(request, lambda: auth.disable_two_factor(code), "Der Code ist falsch."):
+        if error := await throttled(request, lambda: second_factor_ok(code), "Der Code ist falsch."):
             return JSONResponse({"error": error}, status_code=400)
+        auth.disable_two_factor()
         return JSONResponse({"ok": True})
     if action == "recovery-codes":
-        if error := await throttled(request, lambda: auth.check_second_factor(code), "Der Code ist falsch."):
+        if error := await throttled(request, lambda: second_factor_ok(code), "Der Code ist falsch."):
             return JSONResponse({"error": error}, status_code=400)
         return JSONResponse({"recovery_codes": auth.new_recovery_codes()})
     if action == "logout-all":
@@ -2763,6 +2818,9 @@ async def api_push_key(request: Request) -> Response:
     return JSONResponse({"publicKey": push.public_key})
 
 
+PUSH_HOSTS = ("googleapis.com", "push.apple.com", "mozilla.com", "mozaws.net", "windows.com", "microsoft.com")
+
+
 @mcp.custom_route("/api/push", methods=["POST", "DELETE"])
 @writes
 async def api_push(request: Request) -> Response:
@@ -2772,9 +2830,13 @@ async def api_push(request: Request) -> Response:
     if request.method == "DELETE":
         store.delete_subscription(endpoint)
         return Response(status_code=204)
-    if not str(endpoint).startswith("https://"):
+    keys = body["keys"]
+    host = urlparse(endpoint).hostname or "" if isinstance(endpoint, str) else ""
+    # Der Server schickt später Anfragen an diese Adresse – also nur an die Push-Dienste der Browser
+    if (not endpoint.startswith("https://") or len(endpoint) > 1000 or not any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
+            or not all(isinstance(keys[k], str) and len(keys[k]) <= 200 for k in ("p256dh", "auth"))):
         raise ToolError("Ungültiges Abo")
-    store.add_subscription(endpoint, body["keys"]["p256dh"], body["keys"]["auth"], request.headers.get("user-agent"))
+    store.add_subscription(endpoint, keys["p256dh"], keys["auth"], (request.headers.get("user-agent") or "")[:300])
     return JSONResponse({"ok": True})
 
 

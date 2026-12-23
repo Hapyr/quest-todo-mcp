@@ -191,6 +191,13 @@ CREATE TABLE IF NOT EXISTS journal_people ( -- Journal ↔ Kontakte: wer an dem 
     PRIMARY KEY (day, contact_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_journal_people_contact ON journal_people(contact_id);
+CREATE TABLE IF NOT EXISTS logins (       -- Anmeldeprotokoll: wer hat sich wann von wo angemeldet
+    id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    at    TEXT NOT NULL,
+    kind  TEXT NOT NULL,                  -- web = Browser, oauth = Freigabe für einen Claude-Client
+    ip    TEXT NOT NULL,
+    agent TEXT NOT NULL                   -- Gerät/Browser bzw. Name des Clients
+);
 CREATE TABLE IF NOT EXISTS feeds (        -- Kalender-Abos: die Adresse ist das Geheimnis, gespeichert ist ihr Hash
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL,
@@ -1001,6 +1008,18 @@ class Store:
         self._changed("journal", day)
         return photos
 
+    # --- Anmeldeprotokoll -------------------------------------------------
+
+    def add_login(self, at: str, kind: str, ip: str, agent: str, keep: int = 50) -> bool:
+        """Hält die Anmeldung fest. True, wenn es von dieser Adresse mit diesem Gerät die erste ist."""
+        known = bool(self._q("SELECT 1 FROM logins WHERE ip = ? AND agent = ? LIMIT 1", (ip, agent)))
+        self._x("INSERT INTO logins (at, kind, ip, agent) VALUES (?, ?, ?, ?)", (at, kind, ip, agent))
+        self._x("DELETE FROM logins WHERE id NOT IN (SELECT id FROM logins ORDER BY id DESC LIMIT ?)", (keep,))
+        return not known
+
+    def logins(self, limit: int = 10) -> list[dict]:
+        return [dict(r) for r in self._q("SELECT at, kind, ip, agent FROM logins ORDER BY id DESC LIMIT ?", (limit,))]
+
     # --- Kalender-Abos ----------------------------------------------------
 
     def feeds(self) -> list[dict]:
@@ -1198,7 +1217,8 @@ class Store:
     def subscriptions(self) -> list[dict]:
         return [dict(r) for r in self._q("SELECT * FROM push_subscriptions")]
 
-    def add_subscription(self, endpoint: str, p256dh: str, auth: str, user_agent: str | None) -> None:
+    def add_subscription(self, endpoint: str, p256dh: str, auth: str, user_agent: str | None, keep: int = 20) -> None:
+        self._x("DELETE FROM push_subscriptions WHERE endpoint NOT IN (SELECT endpoint FROM push_subscriptions ORDER BY created_at DESC LIMIT ?)", (keep - 1,))
         self._x(
             "INSERT OR REPLACE INTO push_subscriptions VALUES (?, ?, ?, ?, ?)",
             (endpoint, p256dh, auth, user_agent, int(time.time())),

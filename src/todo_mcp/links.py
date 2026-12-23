@@ -19,7 +19,11 @@ TIMEOUT = 8.0
 MAX_HTML = 768 * 1024  # die Meta-Tags stehen im <head>, der Rest interessiert nicht
 MAX_IMAGE = 8 * 1024 * 1024
 EXCERPT = 1500  # Zeichen Seitentext für die KI
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Ablage-Linkvorschau)", "Accept-Language": "de,en;q=0.8"}
+# identity: Eine komprimierte Antwort ließe sich erst nach dem Entpacken messen – wenige Bytes können sich zu
+# Gigabytes entfalten und die Maschine mitreißen.
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; Ablage-Linkvorschau)", "Accept-Language": "de,en;q=0.8",
+           "Accept-Encoding": "identity"}
+NAT64 = ipaddress.ip_network("64:ff9b::/96")  # zeigt auf IPv4-Adressen, auch auf interne
 URL = re.compile(r"https?://[^\s<>\"']+")
 
 
@@ -28,12 +32,17 @@ def first_url(text: str) -> str | None:
     return m.group(0).rstrip(".,;:!?)]}»“”'") if m else None
 
 
-async def _public(host: str) -> bool:
+async def _public_address(host: str) -> str | None:
+    """Löst den Namen einmal auf und liefert eine Adresse, wenn alle öffentlich sind. Verbunden wird genau mit
+    dieser Adresse – sonst könnte der Name bei der zweiten Auflösung auf ein internes Ziel zeigen."""
     try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, None)
-        return bool(infos) and all(ipaddress.ip_address(info[4][0].split("%")[0]).is_global for info in infos)
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
     except (socket.gaierror, ValueError):
-        return False
+        return None
+    if not addresses or not all(a.is_global and a not in NAT64 for a in addresses):
+        return None
+    return str(addresses[0])
 
 
 async def _get(client: httpx.AsyncClient, url: str, limit: int, partial: bool = False) -> tuple[httpx.Headers, bytes, str] | None:
@@ -42,16 +51,19 @@ async def _get(client: httpx.AsyncClient, url: str, limit: int, partial: bool = 
         parsed = urlparse(url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.port not in (None, 80, 443):
             return None
-        if not await _public(parsed.hostname):
+        address = await _public_address(parsed.hostname)
+        if address is None:
             return None
-        async with client.stream("GET", url) as res:
+        # Verbindung zur geprüften Adresse; Host-Header und Zertifikatsprüfung gelten weiter dem Namen
+        target = parsed._replace(netloc=(f"[{address}]" if ":" in address else address) + (f":{parsed.port}" if parsed.port else "")).geturl()
+        async with client.stream("GET", target, headers={"Host": parsed.netloc}, extensions={"sni_hostname": parsed.hostname}) as res:
             if res.is_redirect:
                 url = urljoin(url, res.headers.get("location", ""))
                 continue
-            if res.status_code != 200:
+            if res.status_code != 200 or res.headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
                 return None
             body = bytearray()
-            async for chunk in res.aiter_bytes():
+            async for chunk in res.aiter_raw():
                 body += chunk
                 if len(body) > limit:
                     if not partial:

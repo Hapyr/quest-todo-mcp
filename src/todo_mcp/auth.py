@@ -181,12 +181,10 @@ class KeyAuth:
         self.revoke_all()
         return codes
 
-    def disable_two_factor(self, code: str) -> bool:
-        if not self.check_second_factor(code):
-            return False
+    def disable_two_factor(self) -> None:
+        """Schaltet 2FA aus. Den Code prüft der Aufrufer (mit Bremse)."""
         for key in ("totp_secret", "totp_pending", "totp_last", "totp_recovery"):
             self.store.set_setting(key, "")
-        return True
 
     def new_recovery_codes(self) -> list[str]:
         codes = totp.new_recovery_codes()

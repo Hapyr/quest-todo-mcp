@@ -34,7 +34,7 @@ CLOSE = "</d:multistatus>"
 READ_ONLY = ("<d:current-user-privilege-set><d:privilege><d:read/></d:privilege>"
              "<d:privilege><d:read-current-user-privilege-set/></d:privilege></d:current-user-privilege-set>")
 WHO = f"<d:current-user-principal><d:href>{HOME}</d:href></d:current-user-principal>"
-HREF = re.compile(r"<(?:[\w-]+:)?href[^>]*>\s*([^<\s]+)\s*</", re.IGNORECASE)
+HREF = re.compile(r"<(?:[\w-]+:)?href[^<>]*>\s*([^<\s]+)\s*</", re.IGNORECASE)
 CARD = re.compile(r"(\d{1,12})\.vcf")
 
 

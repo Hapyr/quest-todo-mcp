@@ -14,7 +14,7 @@ from datetime import timedelta
 
 if "TODO_DB_PATH" not in os.environ:
     _dir = tempfile.TemporaryDirectory()
-    os.environ.update(TODO_ACCESS_KEY="k" * 32, TODO_DB_PATH=os.path.join(_dir.name, "test.db"),
+    os.environ.update(TODO_ACCESS_KEY="k" * 32, TODO_LOGIN_POW_BITS="12", TODO_DB_PATH=os.path.join(_dir.name, "test.db"),
                       TODO_FILE_DIR=os.path.join(_dir.name, "files"))
 
 from PIL import Image
@@ -36,7 +36,7 @@ class Journal(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.web = TestClient(s.app, base_url="http://localhost:8000", follow_redirects=False)
-        cls.web.post("/login", data={"key": "k" * 32})
+        cls.web.post("/login", data={"key": "k" * 32, **s.pow.solve(s.pow.challenge())})
 
     def setUp(self):
         for table in ("journal", "journal_photos", "journal_people", "contacts", "contact_notes"):

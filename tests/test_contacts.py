@@ -13,7 +13,7 @@ import unittest.mock
 from datetime import date
 
 _dir = tempfile.TemporaryDirectory()
-os.environ.update(TODO_ACCESS_KEY="k" * 32, TODO_DB_PATH=os.path.join(_dir.name, "test.db"),
+os.environ.update(TODO_ACCESS_KEY="k" * 32, TODO_LOGIN_POW_BITS="12", TODO_DB_PATH=os.path.join(_dir.name, "test.db"),
                   TODO_FILE_DIR=os.path.join(_dir.name, "files"))
 
 from xml.etree import ElementTree
@@ -439,7 +439,7 @@ class Phone(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.web = TestClient(s.app, base_url="http://localhost:8000", follow_redirects=False)
-        cls.web.post("/login", data={"key": "k" * 32})
+        cls.web.post("/login", data={"key": "k" * 32, **s.pow.solve(s.pow.challenge())})
 
     def setUp(self):
         wipe()
@@ -478,7 +478,7 @@ class Phone(unittest.TestCase):
             for _ in range(10):
                 self.assertEqual(self.phone.request("PROPFIND", "/dav/", headers={"Authorization": "Basic a2s6eA=="}).status_code, 401)
         self.assertEqual(self.dav("PROPFIND", "/dav/").status_code, 401)  # jetzt hilft auch das richtige Passwort nicht
-        self.assertEqual(TestClient(s.app, base_url="http://localhost:8000", follow_redirects=False).post("/login", data={"key": "k" * 32}).status_code, 303)
+        self.assertEqual(TestClient(s.app, base_url="http://localhost:8000", follow_redirects=False).post("/login", data={"key": "k" * 32, **s.pow.solve(s.pow.challenge())}).status_code, 303)
 
     def test_discovery_listing_and_cards(self):
         lea = s.create_contact({"first_name": "Lea", "last_name": "Brandt & Söhne", "relation": "Freundin", "how_met": "Studium", "tags": ["studio"],

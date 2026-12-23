@@ -207,18 +207,26 @@ def decode_bytes(raw: bytes) -> str:
 def _unfold(text: str) -> list[str]:
     """Umbrochene Zeilen zusammensetzen: Fortsetzungen beginnen mit Leerzeichen oder Tab; Quoted-Printable
     (vCard 2.1) bricht mit „=“ am Zeilenende um."""
-    lines: list[str] = []
+    lines: list[list[str]] = []  # je Zeile ihre Teile; erst am Ende verbunden, sonst kostet ein langes Foto quadratisch Zeit
     soft = False
+    head = ""
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if soft and lines:
-            lines[-1] = lines[-1][:-1] + line
+            lines[-1][-1] = lines[-1][-1][:-1]
+            lines[-1].append(line)
         elif line[:1] in (" ", "\t") and lines:
-            lines[-1] += line[1:]
+            lines[-1].append(line[1:])
         else:
-            lines.append(line)
-        head = lines[-1].split(":", 1)[0].upper()
-        soft = "QUOTED-PRINTABLE" in head and lines[-1].endswith("=")
-    return lines
+            lines.append([line])
+            head = ""
+        if ":" not in head:  # der Kopf (Name und Parameter) steht fast immer im ersten Teil
+            head = "".join(lines[-1])
+            head = head.split(":", 1)[0].upper() + (":" if ":" in head else "")
+        last = next((part for part in reversed(lines[-1]) if part), "")
+        soft = "QUOTED-PRINTABLE" in head and last.endswith("=")
+        if soft and not lines[-1][-1]:  # das „=“ steht in einem früheren Teil: zusammenziehen, damit es abgeschnitten wird
+            lines[-1] = ["".join(lines[-1])]
+    return ["".join(parts) for parts in lines]
 
 
 def _split(value: str, sep: str, most: int = 0) -> list[str]:
